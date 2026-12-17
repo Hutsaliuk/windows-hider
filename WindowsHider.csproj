@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{D4D5E23B-52DA-4C84-B985-9C6AC711A1E5}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>WindowsHider</RootNamespace>
+    <AssemblyName>WindowsHider</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FileAlignment>512</FileAlignment>
+    <StartupObject>WindowsHider.Program</StartupObject>
+    <ApplicationIcon>src\Resources\app.ico</ApplicationIcon>
+    <ApplicationManifest>src\app.manifest</ApplicationManifest>
+    <LangVersion>5</LangVersion>
+    <Prefer32Bit>false</Prefer32Bit>
+    <!-- Fallback when .NET Framework Reference Assemblies pack is not installed -->
+    <FrameworkPathOverride Condition="!Exists('$(ProgramFiles(x86))\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\mscorlib.dll')">$(SystemRoot)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml" />
+    <Reference Include="WindowsBase">
+      <HintPath Condition="Exists('$(FrameworkPathOverride)\WPF\WindowsBase.dll')">$(FrameworkPathOverride)\WPF\WindowsBase.dll</HintPath>
+    </Reference>
+    <Reference Include="PresentationCore">
+      <HintPath Condition="Exists('$(FrameworkPathOverride)\WPF\PresentationCore.dll')">$(FrameworkPathOverride)\WPF\PresentationCore.dll</HintPath>
+    </Reference>
+    <Reference Include="PresentationFramework">
+      <HintPath Condition="Exists('$(FrameworkPathOverride)\WPF\PresentationFramework.dll')">$(FrameworkPathOverride)\WPF\PresentationFramework.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="src\Program.cs" />
+    <Compile Include="src\Native\NativeMethods.cs" />
+    <Compile Include="src\Models\Models.cs" />
+    <Compile Include="src\Services\LocalizationService.cs" />
+    <Compile Include="src\Services\ConfigService.cs" />
+    <Compile Include="src\Services\WindowEnumerator.cs" />
+    <Compile Include="src\Services\AudioMuteService.cs" />
+    <Compile Include="src\Services\WindowHideService.cs" />
+    <Compile Include="src\Services\HotkeyManager.cs" />
+    <Compile Include="src\ViewModels\ProgramItemViewModel.cs" />
+    <Compile Include="src\ViewModels\MainViewModel.cs" />
+    <Compile Include="src\Views\HotkeyCaptureDialog.cs" />
+    <Compile Include="src\Views\MainWindowController.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="src\Views\MainWindow.xaml">
+      <LogicalName>WindowsHider.MainWindow.xaml</LogicalName>
+    </EmbeddedResource>
+    <None Include="src\app.manifest" />
+    <None Include="src\Resources\app.ico" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>
