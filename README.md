@@ -8,6 +8,8 @@ A lightweight, native Windows 11 utility to instantly hide selected applications
 
 ## English
 
+![Windows Hider — English UI](assets/screenshot-en.jpg)
+
 ### Features
 - **Complete Window Hiding**: Selected windows disappear from the screen, Taskbar, `Alt+Tab`, and `Win+Tab`, without creating system tray icons.
 - **Fullscreen Game Support**: Two-stage minimize-then-hide flow safely exits exclusive/borderless fullscreen without leaving frozen frames.
@@ -36,6 +38,8 @@ No Visual Studio or external SDK is required on Windows 10/11 — it builds dire
 ---
 
 ## Українська
+
+![Windows Hider — Український інтерфейс](assets/screenshot-uk.jpg)
 
 ### Можливості
 - **Повне приховування вікон**: вибрані вікна зникають з екрана, панелі завдань, меню `Alt+Tab` та `Win+Tab` і не створюють іконок у системному треї.
