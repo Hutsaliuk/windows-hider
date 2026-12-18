@@ -77,6 +77,10 @@ namespace WindowsHider.Services
             d["AppTitle"] = "Windows Hider";
             d["AppSubtitle"] = "Instantly hide selected apps & fullscreen games";
             d["LanguageLabel"] = "Language:";
+            d["ThemeLabel"] = "Theme:";
+            d["ThemeSystem"] = "System";
+            d["ThemeLight"] = "Light";
+            d["ThemeDark"] = "Dark";
             d["HiddenCountBadge"] = "Hidden windows: {0}";
 
             d["AdminActiveText"] = "Running as Administrator (full compatibility with elevated games)";
@@ -135,6 +139,10 @@ namespace WindowsHider.Services
             d["AppTitle"] = "Windows Hider";
             d["AppSubtitle"] = "Миттєве приховування вибраних програм та повноекранних ігор";
             d["LanguageLabel"] = "Мова:";
+            d["ThemeLabel"] = "Тема:";
+            d["ThemeSystem"] = "Як на пристрої";
+            d["ThemeLight"] = "Світла";
+            d["ThemeDark"] = "Темна";
             d["HiddenCountBadge"] = "Приховано вікон: {0}";
 
             d["AdminActiveText"] = "Працює з правами Адміністратора (повна сумісність з іграми)";

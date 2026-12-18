@@ -179,6 +179,9 @@ namespace WindowsHider.Models
         public string Language { get; set; }
 
         [DataMember]
+        public string Theme { get; set; }
+
+        [DataMember]
         public HotkeyConfig HideHotkey { get; set; }
 
         [DataMember]
@@ -199,6 +202,7 @@ namespace WindowsHider.Models
         public AppConfig()
         {
             Language = "en";
+            Theme = "system";
             HideHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x43); // Shift + Alt + C
             ShowHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x56); // Shift + Alt + V
             HideSelfWindow = true;

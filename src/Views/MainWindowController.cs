@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using WindowsHider.Models;
 using WindowsHider.Native;
 using WindowsHider.Services;
@@ -53,12 +54,16 @@ namespace WindowsHider.Views
 
             _window = LoadMainWindowFromResource();
             _window.DataContext = _viewModel;
+            ApplyCurrentTheme();
 
             _viewModel.RequestChangeHideHotkey += OnChangeHideHotkey;
             _viewModel.RequestChangeShowHotkey += OnChangeShowHotkey;
             _viewModel.RequestHideNow += ExecuteHideAll;
             _viewModel.RequestShowAllNow += ExecuteShowAll;
+            _viewModel.RequestThemeUpdate += ApplyCurrentTheme;
             _viewModel.RequestElevationFailed += OnElevationFailed;
+
+            SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
 
             _hotkeyManager.HideHotkeyPressed += ExecuteHideAll;
             _hotkeyManager.ShowHotkeyPressed += ExecuteShowAll;
@@ -79,6 +84,7 @@ namespace WindowsHider.Views
         public void Show()
         {
             _viewModel.RefreshPrograms();
+            _viewModel.NotifyHiddenStateChanged();
             _window.Show();
         }
 
@@ -100,6 +106,7 @@ namespace WindowsHider.Views
             }
 
             _hotkeyManager.Initialize(_hwnd, _viewModel.Config.HideHotkey, _viewModel.Config.ShowHotkey);
+            ApplyCurrentTheme();
             UpdateHotkeyWarningState();
 
             _refreshTimer = new DispatcherTimer();
@@ -135,6 +142,7 @@ namespace WindowsHider.Views
             if (_viewModel.MuteHiddenApps && (affectedPids.Count > 0 || markedKeys.Count > 0))
             {
                 _audioMuteService.MutePrograms(affectedPids, markedKeys);
+                _hideService.PersistJournal();
             }
 
             if (_viewModel.HideSelfWindow)
@@ -145,13 +153,16 @@ namespace WindowsHider.Views
 
         private void ExecuteShowAll()
         {
-            _hideService.RestoreAll();
-            _audioMuteService.UnmuteAll();
+            bool hasTargetWindows = _hideService.HiddenWindowCount > 0;
 
             if (_viewModel.IsSelfHidden || !_window.IsVisible)
             {
-                BringMainWindowToFront();
+                RestoreSelfWindow(!hasTargetWindows);
             }
+
+            _hideService.RestoreAll();
+            _audioMuteService.UnmuteAll();
+            _hideService.PersistJournal();
 
             _viewModel.NotifyHiddenStateChanged();
             _viewModel.RefreshPrograms();
@@ -168,25 +179,42 @@ namespace WindowsHider.Views
             }
         }
 
-        private void BringMainWindowToFront()
+        private void RestoreSelfWindow(bool activate)
         {
             _viewModel.IsSelfHidden = false;
             _window.ShowInTaskbar = true;
+            _window.ShowActivated = activate;
 
-            if (!_window.IsVisible)
+            try
             {
-                _window.Show();
+                if (!_window.IsVisible)
+                {
+                    _window.Show();
+                }
             }
+            finally
+            {
+                _window.ShowActivated = true;
+            }
+
             if (_hwnd != IntPtr.Zero)
             {
-                NativeMethods.ShowWindow(_hwnd, NativeMethods.SW_SHOW);
+                NativeMethods.ShowWindow(_hwnd, activate ? NativeMethods.SW_SHOW : NativeMethods.SW_SHOWNOACTIVATE);
             }
             if (_window.WindowState == WindowState.Minimized)
             {
                 _window.WindowState = WindowState.Normal;
             }
 
-            _window.Activate();
+            if (activate)
+            {
+                _window.Activate();
+            }
+        }
+
+        private void BringMainWindowToFront()
+        {
+            RestoreSelfWindow(true);
             _viewModel.RefreshPrograms();
         }
 
@@ -201,6 +229,7 @@ namespace WindowsHider.Views
                     _loc["HotkeyDialogTitleHide"],
                     _viewModel.Config.HideHotkey,
                     _viewModel.Config.ShowHotkey,
+                    _viewModel.IsDarkThemeActive,
                     delegate(HotkeyConfig candidate)
                     {
                         return _hotkeyManager.TryUpdateHideHotkey(candidate);
@@ -231,6 +260,7 @@ namespace WindowsHider.Views
                     _loc["HotkeyDialogTitleShow"],
                     _viewModel.Config.ShowHotkey,
                     _viewModel.Config.HideHotkey,
+                    _viewModel.IsDarkThemeActive,
                     delegate(HotkeyConfig candidate)
                     {
                         return _hotkeyManager.TryUpdateShowHotkey(candidate);
@@ -342,6 +372,24 @@ namespace WindowsHider.Views
             }
         }
 
+        private void ApplyCurrentTheme()
+        {
+            ThemeService.ApplyThemeToWindow(_window, _hwnd, _viewModel.IsDarkThemeActive);
+        }
+
+        private void OnSystemUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            if ((e.Category == UserPreferenceCategory.General || e.Category == UserPreferenceCategory.VisualStyle) &&
+                _viewModel.SelectedTheme == ThemeService.ThemeSystem)
+            {
+                _window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(ApplyCurrentTheme));
+            }
+        }
+
         public void Dispose()
         {
             if (_disposed)
@@ -349,7 +397,9 @@ namespace WindowsHider.Views
                 return;
             }
             _disposed = true;
+            SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged;
             _hotkeyManager.Dispose();
+            _hideService.Dispose();
             if (_hwndSource != null)
             {
                 _hwndSource.RemoveHook(IpcWndProc);

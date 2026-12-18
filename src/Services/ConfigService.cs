@@ -150,6 +150,7 @@ namespace WindowsHider.Services
         private static void Sanitize(AppConfig config)
         {
             config.Language = LocalizationService.NormalizeLanguage(config.Language);
+            config.Theme = ThemeService.NormalizeTheme(config.Theme);
 
             if (config.HideHotkey == null || config.HideHotkey.VirtualKey == 0 || config.HideHotkey.Modifiers == 0)
             {

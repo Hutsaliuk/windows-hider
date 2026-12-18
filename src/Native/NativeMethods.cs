@@ -12,6 +12,7 @@ namespace WindowsHider.Native
         internal const int SW_SHOWNORMAL = 1;
         internal const int SW_SHOWMINIMIZED = 2;
         internal const int SW_SHOWMAXIMIZED = 3;
+        internal const int SW_SHOWNOACTIVATE = 4;
         internal const int SW_SHOW = 5;
         internal const int SW_MINIMIZE = 6;
         internal const int SW_SHOWMINNOACTIVE = 7;
@@ -21,13 +22,26 @@ namespace WindowsHider.Native
         internal const int GWL_STYLE = -16;
         internal const int GWL_EXSTYLE = -20;
 
+        internal const uint WS_EX_TOPMOST = 0x00000008;
         internal const uint WS_EX_TOOLWINDOW = 0x00000080;
         internal const uint WS_EX_APPWINDOW = 0x00040000;
-        internal const uint WS_EX_NOACTIVATE = 0x08000000;
+        internal const uint ASFW_ANY = 0xFFFFFFFF;
+
+        internal static readonly IntPtr HWND_TOP = new IntPtr(0);
+        internal static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        internal static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
 
         internal const uint GW_OWNER = 4;
 
         internal const int DWMWA_CLOAKED = 14;
+        internal const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
+        internal const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+        internal const uint SWP_NOSIZE = 0x0001;
+        internal const uint SWP_NOMOVE = 0x0002;
+        internal const uint SWP_NOZORDER = 0x0004;
+        internal const uint SWP_NOACTIVATE = 0x0010;
+        internal const uint SWP_FRAMECHANGED = 0x0020;
 
         internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
@@ -151,6 +165,39 @@ namespace WindowsHider.Native
             return GetWindowLong32(hWnd, nIndex);
         }
 
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+        private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongW", SetLastError = true)]
+        private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        internal static long SetWindowLongSafe(IntPtr hWnd, int nIndex, long dwNewLong)
+        {
+            if (IntPtr.Size == 8)
+            {
+                return SetWindowLongPtr64(hWnd, nIndex, new IntPtr(dwNewLong)).ToInt64();
+            }
+            return SetWindowLong32(hWnd, nIndex, unchecked((int)dwNewLong));
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int X,
+            int Y,
+            int cx,
+            int cy,
+            uint uFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr FindWindowExW(IntPtr hwndParent, IntPtr hwndChildAfter, string lpszClass, string lpszWindow);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsHungAppWindow(IntPtr hwnd);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
@@ -169,6 +216,24 @@ namespace WindowsHider.Native
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr SetActiveWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AllowSetForegroundWindow(uint dwProcessId);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, [MarshalAs(UnmanagedType.Bool)] bool fAttach);
+
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetCurrentThreadId();
 
         [DllImport("user32.dll")]
         internal static extern IntPtr GetShellWindow();
@@ -190,6 +255,9 @@ namespace WindowsHider.Native
 
         [DllImport("dwmapi.dll")]
         internal static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+        [DllImport("dwmapi.dll")]
+        internal static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         internal static extern IntPtr OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
@@ -279,6 +347,80 @@ namespace WindowsHider.Native
             }
 
             return string.Empty;
+        }
+
+        internal static void RaiseAboveNormalWindows(IntPtr hWnd, bool keepTopmost)
+        {
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
+            {
+                return;
+            }
+
+            SetWindowPos(
+                hWnd,
+                HWND_TOPMOST,
+                0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+            if (!keepTopmost)
+            {
+                SetWindowPos(
+                    hWnd,
+                    HWND_NOTOPMOST,
+                    0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        }
+
+        internal static void ForceForegroundWindow(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero || !IsWindow(hWnd))
+            {
+                return;
+            }
+
+            AllowSetForegroundWindow(ASFW_ANY);
+
+            IntPtr fg = GetForegroundWindow();
+            uint fgThread = 0;
+            if (fg != IntPtr.Zero)
+            {
+                uint dummyFgPid;
+                fgThread = GetWindowThreadProcessId(fg, out dummyFgPid);
+            }
+
+            uint targetPid;
+            uint targetThread = GetWindowThreadProcessId(hWnd, out targetPid);
+            uint appThread = GetCurrentThreadId();
+            bool attachedFg = false;
+            bool attachedTarget = false;
+
+            try
+            {
+                if (fgThread != 0 && fgThread != appThread)
+                {
+                    attachedFg = AttachThreadInput(appThread, fgThread, true);
+                }
+                if (targetThread != 0 && targetThread != appThread && targetThread != fgThread)
+                {
+                    attachedTarget = AttachThreadInput(appThread, targetThread, true);
+                }
+
+                BringWindowToTop(hWnd);
+                SetForegroundWindow(hWnd);
+                SetActiveWindow(hWnd);
+            }
+            finally
+            {
+                if (attachedTarget)
+                {
+                    AttachThreadInput(appThread, targetThread, false);
+                }
+                if (attachedFg)
+                {
+                    AttachThreadInput(appThread, fgThread, false);
+                }
+            }
         }
     }
 }

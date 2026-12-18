@@ -80,6 +80,9 @@ namespace WindowsHider
                 WindowEnumerator enumerator = new WindowEnumerator();
                 WindowHideService hideService = new WindowHideService();
                 AudioMuteService audioMuteService = new AudioMuteService();
+                RecoveryJournalService recoveryJournal = new RecoveryJournalService();
+                hideService.AttachJournal(recoveryJournal, audioMuteService);
+                hideService.RecoverFromPreviousSession(recoveryJournal, audioMuteService);
                 HotkeyManager hotkeyManager = new HotkeyManager();
 
                 AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)

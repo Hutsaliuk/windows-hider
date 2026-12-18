@@ -57,6 +57,10 @@
     <Compile Include="src\Services\LocalizationService.cs" />
     <Compile Include="src\Services\ConfigService.cs" />
     <Compile Include="src\Services\WindowEnumerator.cs" />
+    <Compile Include="src\Services\TaskbarListService.cs" />
+    <Compile Include="src\Services\ShellViewService.cs" />
+    <Compile Include="src\Services\RecoveryJournalService.cs" />
+    <Compile Include="src\Services\ThemeService.cs" />
     <Compile Include="src\Services\AudioMuteService.cs" />
     <Compile Include="src\Services\WindowHideService.cs" />
     <Compile Include="src\Services\HotkeyManager.cs" />
@@ -71,6 +75,7 @@
     </EmbeddedResource>
     <None Include="src\app.manifest" />
     <None Include="src\Resources\app.ico" />
+    <None Include="LICENSE" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

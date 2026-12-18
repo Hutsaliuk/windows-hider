@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using WindowsHider.Models;
 using WindowsHider.Native;
@@ -27,6 +28,7 @@ namespace WindowsHider.Views
             string dialogTitle,
             HotkeyConfig currentBinding,
             HotkeyConfig otherBinding,
+            bool isDark,
             Func<HotkeyConfig, bool> applyHotkeyTest)
         {
             Owner = owner;
@@ -41,8 +43,24 @@ namespace WindowsHider.Views
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
-            Background = new SolidColorBrush(Color.FromRgb(243, 244, 246));
             FontFamily = new FontFamily("Segoe UI");
+
+            Color bg = isDark ? Color.FromRgb(17, 24, 39) : Color.FromRgb(243, 244, 246);
+            Color boxBg = isDark ? Color.FromRgb(31, 41, 55) : Colors.White;
+            Color promptFg = isDark ? Color.FromRgb(209, 213, 219) : Color.FromRgb(55, 65, 81);
+            Color textFg = isDark ? Color.FromRgb(243, 244, 246) : Color.FromRgb(17, 24, 39);
+            Color accent = isDark ? Color.FromRgb(59, 130, 246) : Color.FromRgb(37, 99, 235);
+            Color cancelBg = isDark ? Color.FromRgb(39, 50, 66) : Colors.White;
+            Color cancelBorder = isDark ? Color.FromRgb(75, 85, 99) : Color.FromRgb(209, 213, 219);
+            Color errFg = isDark ? Color.FromRgb(252, 165, 165) : Color.FromRgb(220, 38, 38);
+
+            Background = new SolidColorBrush(bg);
+
+            SourceInitialized += delegate(object s, EventArgs e)
+            {
+                WindowInteropHelper helper = new WindowInteropHelper(this);
+                ThemeService.ApplyWindowTitleBarDarkMode(helper.Handle, isDark);
+            };
 
             Grid root = new Grid();
             root.Margin = new Thickness(20);
@@ -55,14 +73,14 @@ namespace WindowsHider.Views
             prompt.Text = _loc["HotkeyDialogPrompt"];
             prompt.TextWrapping = TextWrapping.Wrap;
             prompt.FontSize = 13;
-            prompt.Foreground = new SolidColorBrush(Color.FromRgb(55, 65, 81));
+            prompt.Foreground = new SolidColorBrush(promptFg);
             prompt.Margin = new Thickness(0, 0, 0, 14);
             Grid.SetRow(prompt, 0);
             root.Children.Add(prompt);
 
             Border box = new Border();
-            box.Background = Brushes.White;
-            box.BorderBrush = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+            box.Background = new SolidColorBrush(boxBg);
+            box.BorderBrush = new SolidColorBrush(accent);
             box.BorderThickness = new Thickness(1.5);
             box.CornerRadius = new CornerRadius(8);
             box.Padding = new Thickness(14, 16, 14, 16);
@@ -75,14 +93,14 @@ namespace WindowsHider.Views
             _previewText.FontSize = 18;
             _previewText.FontWeight = FontWeights.SemiBold;
             _previewText.HorizontalAlignment = HorizontalAlignment.Center;
-            _previewText.Foreground = new SolidColorBrush(Color.FromRgb(17, 24, 39));
+            _previewText.Foreground = new SolidColorBrush(textFg);
             box.Child = _previewText;
             root.Children.Add(box);
 
             _errorText = new TextBlock();
             _errorText.TextWrapping = TextWrapping.Wrap;
             _errorText.FontSize = 12;
-            _errorText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
+            _errorText.Foreground = new SolidColorBrush(errFg);
             _errorText.Margin = new Thickness(0, 10, 0, 0);
             Grid.SetRow(_errorText, 2);
             root.Children.Add(_errorText);
@@ -97,8 +115,9 @@ namespace WindowsHider.Views
             cancelButton.Width = 96;
             cancelButton.Height = 32;
             cancelButton.Margin = new Thickness(0, 0, 8, 0);
-            cancelButton.Background = Brushes.White;
-            cancelButton.BorderBrush = new SolidColorBrush(Color.FromRgb(209, 213, 219));
+            cancelButton.Background = new SolidColorBrush(cancelBg);
+            cancelButton.Foreground = new SolidColorBrush(textFg);
+            cancelButton.BorderBrush = new SolidColorBrush(cancelBorder);
             cancelButton.Click += delegate(object s, RoutedEventArgs e)
             {
                 DialogResult = false;
@@ -109,9 +128,9 @@ namespace WindowsHider.Views
             _saveButton.Content = _loc["HotkeySaveBtn"];
             _saveButton.Width = 96;
             _saveButton.Height = 32;
-            _saveButton.Background = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+            _saveButton.Background = new SolidColorBrush(accent);
             _saveButton.Foreground = Brushes.White;
-            _saveButton.BorderBrush = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+            _saveButton.BorderBrush = new SolidColorBrush(accent);
             _saveButton.FontWeight = FontWeights.SemiBold;
             _saveButton.IsEnabled = (_capturedBinding != null);
             _saveButton.Click += OnSaveClick;

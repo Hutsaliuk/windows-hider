@@ -15,6 +15,48 @@ namespace WindowsHider.ViewModels
             Code = code;
             Name = name;
         }
+
+        public override string ToString()
+        {
+            return Name ?? string.Empty;
+        }
+    }
+
+    public class ThemeOptionItem : ObservableObject
+    {
+        private readonly LocalizationService _loc;
+        private readonly string _code;
+
+        public ThemeOptionItem(LocalizationService loc, string code)
+        {
+            _loc = loc;
+            _code = code;
+        }
+
+        public string Code
+        {
+            get { return _code; }
+        }
+
+        public string DisplayText
+        {
+            get
+            {
+                if (_code == ThemeService.ThemeLight) return _loc["ThemeLight"];
+                if (_code == ThemeService.ThemeDark) return _loc["ThemeDark"];
+                return _loc["ThemeSystem"];
+            }
+        }
+
+        public void RefreshText()
+        {
+            OnPropertyChanged("DisplayText");
+        }
+
+        public override string ToString()
+        {
+            return DisplayText ?? string.Empty;
+        }
     }
 
     public class HideOptionItem : ObservableObject
@@ -41,6 +83,11 @@ namespace WindowsHider.ViewModels
         public void RefreshText()
         {
             OnPropertyChanged("DisplayText");
+        }
+
+        public override string ToString()
+        {
+            return DisplayText ?? string.Empty;
         }
     }
 

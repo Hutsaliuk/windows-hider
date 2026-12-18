@@ -1,6 +1,6 @@
 param(
     [switch]$Package,
-    [string]$Version = "1.0.0"
+    [string]$Version = "1.1.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -84,6 +84,16 @@ if ($Package) {
             "WindowsHider.exe",
             [System.IO.Compression.CompressionLevel]::Optimal
         ) | Out-Null
+
+        $licensePath = Join-Path $root "LICENSE"
+        if (Test-Path $licensePath) {
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip,
+                $licensePath,
+                "LICENSE",
+                [System.IO.Compression.CompressionLevel]::Optimal
+            ) | Out-Null
+        }
     }
     finally {
         $zip.Dispose()

@@ -47,6 +47,9 @@ namespace WindowsHider.Services
             "EdgeUiInputWndClass"
         };
 
+        private static readonly object FrameCacheLock = new object();
+        private static readonly Dictionary<IntPtr, uint> FrameHostChildPidCache = new Dictionary<IntPtr, uint>();
+
         private readonly Dictionary<string, ImageSource> _iconCache = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _friendlyNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly uint _currentPid;
@@ -237,7 +240,47 @@ namespace WindowsHider.Services
                 return true;
             }, IntPtr.Zero);
 
-            return childRealPid != 0 ? childRealPid : topLevelPid;
+            if (childRealPid != 0)
+            {
+                lock (FrameCacheLock)
+                {
+                    FrameHostChildPidCache[hwnd] = childRealPid;
+                }
+                return childRealPid;
+            }
+
+            // When minimized, ApplicationFrameHost detaches the CoreWindow; use cached PID or title lookup
+            lock (FrameCacheLock)
+            {
+                uint cachedPid;
+                if (FrameHostChildPidCache.TryGetValue(hwnd, out cachedPid) &&
+                    cachedPid != 0 &&
+                    !string.IsNullOrEmpty(NativeMethods.TryGetProcessExePath(cachedPid)))
+                {
+                    return cachedPid;
+                }
+            }
+
+            string title = NativeMethods.GetWindowTitle(hwnd);
+            if (!string.IsNullOrEmpty(title))
+            {
+                IntPtr coreHwnd = NativeMethods.FindWindowExW(IntPtr.Zero, IntPtr.Zero, "Windows.UI.Core.CoreWindow", title);
+                if (coreHwnd != IntPtr.Zero)
+                {
+                    uint corePid;
+                    NativeMethods.GetWindowThreadProcessId(coreHwnd, out corePid);
+                    if (corePid != 0 && corePid != topLevelPid)
+                    {
+                        lock (FrameCacheLock)
+                        {
+                            FrameHostChildPidCache[hwnd] = corePid;
+                        }
+                        return corePid;
+                    }
+                }
+            }
+
+            return topLevelPid;
         }
 
         public static bool IsCloakedWindow(IntPtr hwnd)

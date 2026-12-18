@@ -18,7 +18,7 @@ A lightweight, native Windows 11 utility to instantly hide selected applications
   - **Hide**: `Shift + Alt + C` (default)
   - **Show**: `Shift + Alt + V` (default)
 - **Stealth Self-Hide**: Optionally hides Windows Hider itself when hiding apps (relaunch `WindowsHider.exe` anytime to reopen settings).
-- **Bilingual UI**: Switch seamlessly between **English** (default) and **Українська**.
+- **Bilingual UI & Themes**: Switch seamlessly between **English** (default) and **Українська**, and choose **System** (default), **Light**, or **Dark** theme.
 - **Administrator Mode**: Optional elevation for global hotkey compatibility inside games running as Administrator.
 
 ### Download & Run
@@ -47,6 +47,7 @@ No Visual Studio or external SDK is required on Windows 10/11 — it builds dire
   - **Приховати**: `Shift + Alt + C` (за замовчуванням)
   - **Показати**: `Shift + Alt + V` (за замовчуванням)
 - **Приховування самої програми**: опція дозволяє ховати також і вікно `Windows Hider` без іконки в треї (повторний запуск `.exe` відкриє налаштування).
+- **Мова та Тема**: перемикач **English** / **Українська** та вибір теми (**Як на пристрої**, **Світла**, **Темна**).
 
 ### Локальна збірка з вихідного коду
 На Windows 10/11 не потрібно встановлювати Visual Studio або сторонні SDK:
@@ -54,3 +55,13 @@ No Visual Studio or external SDK is required on Windows 10/11 — it builds dire
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -Package
 ```
 Готовий файл з'явиться в `bin\Release\WindowsHider.exe`.
+
+---
+
+## License / Ліцензія
+
+Copyright (c) 2026 Hutsaliuk Valentyn. All rights reserved.
+
+Free for personal, educational, and internal organizational use. Resale, modification, redistribution, and code reuse in other applications are prohibited without prior written permission. See [LICENSE](LICENSE) for full terms in English and Ukrainian.
+
+Безкоштовно для особистого, навчального та внутрішнього використання в компаніях. Перепродаж, модифікація, поширення та використання коду в інших програмах без письмового дозволу заборонені. Повний текст умов наведено у файлі [LICENSE](LICENSE).

@@ -31,6 +31,72 @@ namespace WindowsHider.Services
             get { return _mutedByUs.Count; }
         }
 
+        public HashSet<string> GetMutedProgramKeys()
+        {
+            HashSet<string> keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (MutedSessionEntry entry in _mutedByUs.Values)
+            {
+                if (!string.IsNullOrEmpty(entry.ProgramKey))
+                {
+                    keys.Add(entry.ProgramKey);
+                }
+                else if (!string.IsNullOrEmpty(entry.ExeNameKey))
+                {
+                    keys.Add(entry.ExeNameKey);
+                }
+            }
+            return keys;
+        }
+
+        public void AdoptOrUnmuteRecoveredKeys(IEnumerable<string> recoveredMutedKeys, HashSet<string> stillHiddenProgramKeys)
+        {
+            if (recoveredMutedKeys == null)
+            {
+                return;
+            }
+
+            List<string> toUnmuteNow = new List<string>();
+            foreach (string key in recoveredMutedKeys)
+            {
+                if (string.IsNullOrEmpty(key))
+                {
+                    continue;
+                }
+
+                bool stillHidden = stillHiddenProgramKeys != null && stillHiddenProgramKeys.Contains(key);
+                if (stillHidden)
+                {
+                    string markerId = "recovered:" + key;
+                    if (!_mutedByUs.ContainsKey(markerId))
+                    {
+                        MutedSessionEntry entry = new MutedSessionEntry();
+                        entry.SessionInstanceId = markerId;
+                        entry.ProcessId = 0;
+                        entry.ProgramKey = key;
+                        entry.ExeNameKey = Path.GetFileName(key).ToLowerInvariant();
+                        _mutedByUs[markerId] = entry;
+                    }
+                }
+                else
+                {
+                    toUnmuteNow.Add(key);
+                }
+            }
+
+            for (int i = 0; i < toUnmuteNow.Count; i++)
+            {
+                string markerId = "recovered:" + toUnmuteNow[i];
+                MutedSessionEntry temp = new MutedSessionEntry();
+                temp.SessionInstanceId = markerId;
+                temp.ProcessId = 0;
+                temp.ProgramKey = toUnmuteNow[i];
+                temp.ExeNameKey = Path.GetFileName(toUnmuteNow[i]).ToLowerInvariant();
+                _mutedByUs[markerId] = temp;
+                UnmuteProgram(toUnmuteNow[i]);
+                _mutedByUs.Remove(markerId);
+            }
+        }
+
         public void MutePrograms(HashSet<uint> targetPids, HashSet<string> targetProgramKeys)
         {
             if ((targetPids == null || targetPids.Count == 0) &&
@@ -218,6 +284,23 @@ namespace WindowsHider.Services
                 if (pid != 0 && entry.ProcessId == pid)
                 {
                     return entry;
+                }
+            }
+
+            if (pid != 0)
+            {
+                string exePath = NativeMethods.TryGetProcessExePath(pid);
+                string exeName = string.IsNullOrEmpty(exePath) ? string.Empty : Path.GetFileName(exePath);
+                string fullKey = ConfigService.NormalizeProgramKey(exePath, exeName);
+                string nameKey = ConfigService.NormalizeProgramKey(null, exeName);
+
+                foreach (MutedSessionEntry entry in _mutedByUs.Values)
+                {
+                    if ((!string.IsNullOrEmpty(fullKey) && string.Equals(entry.ProgramKey, fullKey, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(nameKey) && string.Equals(entry.ExeNameKey, nameKey, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return entry;
+                    }
                 }
             }
 

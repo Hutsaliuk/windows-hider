@@ -21,6 +21,7 @@ namespace WindowsHider.ViewModels
         private readonly AudioMuteService _audioMuteService;
 
         private readonly ObservableCollection<LanguageOptionItem> _languages;
+        private readonly ObservableCollection<ThemeOptionItem> _themes;
         private readonly ObservableCollection<HideOptionItem> _hideOptions;
         private readonly ObservableCollection<ProgramItemViewModel> _programs;
         private readonly Dictionary<string, ProgramItemViewModel> _programLookup;
@@ -34,6 +35,7 @@ namespace WindowsHider.ViewModels
         public event Action RequestChangeShowHotkey;
         public event Action RequestHideNow;
         public event Action RequestShowAllNow;
+        public event Action RequestThemeUpdate;
         public event Action<string> RequestElevationFailed;
 
         public MainViewModel(
@@ -54,6 +56,11 @@ namespace WindowsHider.ViewModels
             _languages = new ObservableCollection<LanguageOptionItem>();
             _languages.Add(new LanguageOptionItem("en", "English"));
             _languages.Add(new LanguageOptionItem("uk", "Українська"));
+
+            _themes = new ObservableCollection<ThemeOptionItem>();
+            _themes.Add(new ThemeOptionItem(_loc, ThemeService.ThemeSystem));
+            _themes.Add(new ThemeOptionItem(_loc, ThemeService.ThemeLight));
+            _themes.Add(new ThemeOptionItem(_loc, ThemeService.ThemeDark));
 
             _hideOptions = new ObservableCollection<HideOptionItem>();
             _hideOptions.Add(new HideOptionItem(_loc, false));
@@ -93,6 +100,7 @@ namespace WindowsHider.ViewModels
         public LocalizationService Loc { get { return _loc; } }
         public AppConfig Config { get { return _config; } }
         public ObservableCollection<LanguageOptionItem> Languages { get { return _languages; } }
+        public ObservableCollection<ThemeOptionItem> Themes { get { return _themes; } }
         public ObservableCollection<HideOptionItem> HideOptions { get { return _hideOptions; } }
         public ObservableCollection<ProgramItemViewModel> Programs { get { return _programs; } }
 
@@ -112,6 +120,28 @@ namespace WindowsHider.ViewModels
             set { _isRefreshPaused = value; }
         }
 
+        public string SelectedTheme
+        {
+            get { return ThemeService.NormalizeTheme(_config.Theme); }
+            set
+            {
+                string norm = ThemeService.NormalizeTheme(value);
+                if (!string.Equals(_config.Theme, norm, StringComparison.OrdinalIgnoreCase))
+                {
+                    _config.Theme = norm;
+                    _configService.Save(_config);
+                    OnPropertyChanged("SelectedTheme");
+                    Action handler = RequestThemeUpdate;
+                    if (handler != null) handler();
+                }
+            }
+        }
+
+        public bool IsDarkThemeActive
+        {
+            get { return ThemeService.ResolveIsDark(_config.Theme); }
+        }
+
         public string SelectedLanguage
         {
             get { return _loc.CurrentLanguage; }
@@ -123,6 +153,11 @@ namespace WindowsHider.ViewModels
                     _loc.CurrentLanguage = norm;
                     _config.Language = norm;
                     _configService.Save(_config);
+
+                    for (int i = 0; i < _themes.Count; i++)
+                    {
+                        _themes[i].RefreshText();
+                    }
 
                     for (int i = 0; i < _hideOptions.Count; i++)
                     {
