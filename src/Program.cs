@@ -89,6 +89,7 @@ namespace WindowsHider
                 {
                     try { hideService.RestoreAll(); } catch { }
                     try { audioMuteService.UnmuteAll(); } catch { }
+                    try { hideService.PersistJournal(); } catch { }
                 };
 
                 MainViewModel viewModel = new MainViewModel(
@@ -105,6 +106,7 @@ namespace WindowsHider
                 {
                     try { hideService.RestoreAll(); } catch { }
                     try { audioMuteService.UnmuteAll(); } catch { }
+                    try { hideService.PersistJournal(); } catch { }
                 };
 
                 using (MainWindowController controller = new MainWindowController(

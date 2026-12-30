@@ -262,6 +262,7 @@ namespace WindowsHider.Services
                 rec.IsAppFrame = string.Equals(className, "ApplicationFrameWindow", StringComparison.OrdinalIgnoreCase);
                 rec.OriginalExStyle = NativeMethods.GetWindowLongSafe(hwnd, NativeMethods.GWL_EXSTYLE);
                 rec.ZOrderIndex = i;
+                rec.HiddenAtUtc = DateTime.UtcNow;
 
                 if (rec.WasForeground)
                 {

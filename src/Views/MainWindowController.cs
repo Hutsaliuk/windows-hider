@@ -30,6 +30,7 @@ namespace WindowsHider.Views
         private readonly uint _wakeupMessageId;
 
         private DispatcherTimer _refreshTimer;
+        private DispatcherTimer _audioWatchTimer;
         private HwndSource _hwndSource;
         private IntPtr _hwnd;
         private int _openDropdownCount;
@@ -85,6 +86,7 @@ namespace WindowsHider.Views
         {
             _viewModel.RefreshPrograms();
             _viewModel.NotifyHiddenStateChanged();
+            SyncAudioWatchTimer();
             _window.Show();
         }
 
@@ -109,16 +111,34 @@ namespace WindowsHider.Views
             ApplyCurrentTheme();
             UpdateHotkeyWarningState();
 
+            _audioWatchTimer = new DispatcherTimer();
+            _audioWatchTimer.Interval = TimeSpan.FromMilliseconds(1000);
+            _audioWatchTimer.Tick += delegate(object s, EventArgs args)
+            {
+                if (_hideService.HiddenWindowCount > 0)
+                {
+                    _audioWatchTimer.Stop();
+                    return;
+                }
+                _viewModel.ProcessAudioHealing();
+                if (!_viewModel.HasActiveFastAudioWatches)
+                {
+                    _audioWatchTimer.Stop();
+                }
+            };
+
             _refreshTimer = new DispatcherTimer();
             _refreshTimer.Interval = TimeSpan.FromMilliseconds(2500);
             _refreshTimer.Tick += delegate(object s, EventArgs args)
             {
-                if (_window.IsVisible && !_viewModel.IsSelfHidden)
+                if ((_window.IsVisible && !_viewModel.IsSelfHidden) || _hideService.HiddenWindowCount == 0)
                 {
                     _viewModel.RefreshPrograms();
+                    SyncAudioWatchTimer();
                 }
             };
             _refreshTimer.Start();
+            SyncAudioWatchTimer();
         }
 
         private IntPtr IpcWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -133,15 +153,21 @@ namespace WindowsHider.Views
 
         private void ExecuteHideAll()
         {
+            if (_audioWatchTimer != null)
+            {
+                _audioWatchTimer.Stop();
+            }
+
             HashSet<string> markedKeys = _viewModel.GetMarkedProgramKeys();
             HashSet<uint> affectedPids = _hideService.HideMarkedPrograms(markedKeys, delegate()
             {
                 _viewModel.NotifyHiddenStateChanged();
             });
 
-            if (_viewModel.MuteHiddenApps && (affectedPids.Count > 0 || markedKeys.Count > 0))
+            HashSet<string> actuallyHiddenKeys = _hideService.GetHiddenProgramKeys();
+            if (_viewModel.MuteHiddenApps && (affectedPids.Count > 0 || actuallyHiddenKeys.Count > 0))
             {
-                _audioMuteService.MutePrograms(affectedPids, markedKeys);
+                _audioMuteService.MutePrograms(affectedPids, actuallyHiddenKeys);
                 _hideService.PersistJournal();
             }
 
@@ -166,6 +192,25 @@ namespace WindowsHider.Views
 
             _viewModel.NotifyHiddenStateChanged();
             _viewModel.RefreshPrograms();
+            SyncAudioWatchTimer();
+        }
+
+        private void SyncAudioWatchTimer()
+        {
+            if (_audioWatchTimer == null)
+            {
+                return;
+            }
+
+            bool shouldRun = _viewModel.HasActiveFastAudioWatches && _hideService.HiddenWindowCount == 0;
+            if (shouldRun && !_audioWatchTimer.IsEnabled)
+            {
+                _audioWatchTimer.Start();
+            }
+            else if (!shouldRun && _audioWatchTimer.IsEnabled)
+            {
+                _audioWatchTimer.Stop();
+            }
         }
 
         private void HideSelf()
@@ -216,6 +261,7 @@ namespace WindowsHider.Views
         {
             RestoreSelfWindow(true);
             _viewModel.RefreshPrograms();
+            SyncAudioWatchTimer();
         }
 
         private void OnChangeHideHotkey()
@@ -352,10 +398,15 @@ namespace WindowsHider.Views
             {
                 _refreshTimer.Stop();
             }
+            if (_audioWatchTimer != null)
+            {
+                _audioWatchTimer.Stop();
+            }
 
             // Guarantee no hidden windows or muted audio remain orphaned on exit
             _hideService.RestoreAll();
             _audioMuteService.UnmuteAll();
+            _hideService.PersistJournal();
             Dispose();
         }
 

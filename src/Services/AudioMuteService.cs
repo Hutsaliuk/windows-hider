@@ -11,6 +11,7 @@ namespace WindowsHider.Services
         private const int EDataFlowRender = 0;
         private const uint DeviceStateActive = 0x00000001;
         private const uint ClsCtxAll = 23;
+        private const int AudioSessionStateExpired = 2;
 
         private static readonly Guid ClsidMMDeviceEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
         private static readonly Guid IidIAudioSessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
@@ -26,9 +27,17 @@ namespace WindowsHider.Services
         private readonly Dictionary<string, MutedSessionEntry> _mutedByUs =
             new Dictionary<string, MutedSessionEntry>(StringComparer.OrdinalIgnoreCase);
 
+        private readonly HashSet<string> _pendingUnmuteProgramKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         public int MutedSessionCount
         {
             get { return _mutedByUs.Count; }
+        }
+
+        public bool HasPendingUnmutes
+        {
+            get { return _pendingUnmuteProgramKeys.Count > 0; }
         }
 
         public HashSet<string> GetMutedProgramKeys()
@@ -43,6 +52,13 @@ namespace WindowsHider.Services
                 else if (!string.IsNullOrEmpty(entry.ExeNameKey))
                 {
                     keys.Add(entry.ExeNameKey);
+                }
+            }
+            foreach (string pendingKey in _pendingUnmuteProgramKeys)
+            {
+                if (!string.IsNullOrEmpty(pendingKey))
+                {
+                    keys.Add(pendingKey);
                 }
             }
             return keys;
@@ -63,6 +79,8 @@ namespace WindowsHider.Services
                     continue;
                 }
 
+                _pendingUnmuteProgramKeys.Add(key);
+
                 bool stillHidden = stillHiddenProgramKeys != null && stillHiddenProgramKeys.Contains(key);
                 if (stillHidden)
                 {
@@ -73,7 +91,7 @@ namespace WindowsHider.Services
                         entry.SessionInstanceId = markerId;
                         entry.ProcessId = 0;
                         entry.ProgramKey = key;
-                        entry.ExeNameKey = Path.GetFileName(key).ToLowerInvariant();
+                        entry.ExeNameKey = ExtractFileNameSafe(key);
                         _mutedByUs[markerId] = entry;
                     }
                 }
@@ -85,15 +103,7 @@ namespace WindowsHider.Services
 
             for (int i = 0; i < toUnmuteNow.Count; i++)
             {
-                string markerId = "recovered:" + toUnmuteNow[i];
-                MutedSessionEntry temp = new MutedSessionEntry();
-                temp.SessionInstanceId = markerId;
-                temp.ProcessId = 0;
-                temp.ProgramKey = toUnmuteNow[i];
-                temp.ExeNameKey = Path.GetFileName(toUnmuteNow[i]).ToLowerInvariant();
-                _mutedByUs[markerId] = temp;
                 UnmuteProgram(toUnmuteNow[i]);
-                _mutedByUs.Remove(markerId);
             }
         }
 
@@ -109,20 +119,27 @@ namespace WindowsHider.Services
             {
                 EnumerateRenderSessions(delegate(IAudioSessionControl2 sessionCtrl2, ISimpleAudioVolume volume)
                 {
-                    uint pid = 0;
-                    if (sessionCtrl2.GetProcessId(out pid) != 0 || pid == 0)
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    if (!TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state) || pid == 0)
                     {
                         return;
                     }
 
-                    string exePath = NativeMethods.TryGetProcessExePath(pid);
-                    string exeName = string.IsNullOrEmpty(exePath) ? string.Empty : Path.GetFileName(exePath);
-                    string fullKey = ConfigService.NormalizeProgramKey(exePath, exeName);
-                    string nameKey = ConfigService.NormalizeProgramKey(null, exeName);
-
-                    bool matched = (targetPids != null && targetPids.Contains(pid)) ||
-                                   (targetProgramKeys != null && !string.IsNullOrEmpty(fullKey) && targetProgramKeys.Contains(fullKey)) ||
-                                   (targetProgramKeys != null && !string.IsNullOrEmpty(nameKey) && targetProgramKeys.Contains(nameKey));
+                    bool matched = targetPids != null && targetPids.Contains(pid);
+                    if (!matched && targetProgramKeys != null)
+                    {
+                        foreach (string tk in targetProgramKeys)
+                        {
+                            if (DoesKeyMatchSession(tk, fullKey, nameKey))
+                            {
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
 
                     if (!matched)
                     {
@@ -145,12 +162,18 @@ namespace WindowsHider.Services
                     Guid ctx = Guid.Empty;
                     if (volume.SetMute(true, ref ctx) == 0)
                     {
+                        string storedProgramKey = !string.IsNullOrEmpty(fullKey) ? fullKey : nameKey;
                         MutedSessionEntry entry = new MutedSessionEntry();
                         entry.SessionInstanceId = instanceId;
                         entry.ProcessId = pid;
-                        entry.ProgramKey = fullKey;
+                        entry.ProgramKey = storedProgramKey;
                         entry.ExeNameKey = nameKey;
                         _mutedByUs[instanceId] = entry;
+
+                        if (!string.IsNullOrEmpty(storedProgramKey))
+                        {
+                            _pendingUnmuteProgramKeys.Add(storedProgramKey);
+                        }
                     }
                 });
             }
@@ -161,40 +184,82 @@ namespace WindowsHider.Services
 
         public void UnmuteProgram(string normalizedProgramKey)
         {
-            if (_mutedByUs.Count == 0 || string.IsNullOrEmpty(normalizedProgramKey))
+            if ((_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0) ||
+                string.IsNullOrEmpty(normalizedProgramKey))
             {
                 return;
             }
 
             try
             {
-                HashSet<string> keysToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                HashSet<string> sessionIdsToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                bool foundLiveSession = false;
 
                 EnumerateRenderSessions(delegate(IAudioSessionControl2 sessionCtrl2, ISimpleAudioVolume volume)
                 {
                     string instanceId = null;
                     sessionCtrl2.GetSessionInstanceIdentifier(out instanceId);
-                    uint pid = 0;
-                    sessionCtrl2.GetProcessId(out pid);
+
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    bool resolved = TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state);
 
                     MutedSessionEntry entry = FindMatchingEntry(instanceId, pid);
-                    if (entry == null)
-                    {
-                        return;
-                    }
+                    bool entryMatches = entry != null &&
+                        (DoesKeyMatchSession(normalizedProgramKey, entry.ProgramKey, entry.ExeNameKey) ||
+                         string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(entry.ExeNameKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase));
 
-                    if (string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(entry.ExeNameKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase))
+                    bool keyMatches = resolved && DoesKeyMatchSession(normalizedProgramKey, fullKey, nameKey);
+
+                    if (entryMatches || keyMatches)
                     {
                         Guid ctx = Guid.Empty;
                         volume.SetMute(false, ref ctx);
-                        keysToRemove.Add(entry.SessionInstanceId);
+                        if (entry != null)
+                        {
+                            sessionIdsToRemove.Add(entry.SessionInstanceId);
+                        }
+                        if (resolved && state != AudioSessionStateExpired && pid != 0)
+                        {
+                            foundLiveSession = true;
+                        }
                     }
                 });
 
-                foreach (string key in keysToRemove)
+                foreach (MutedSessionEntry entry in _mutedByUs.Values)
+                {
+                    if (DoesKeyMatchSession(normalizedProgramKey, entry.ProgramKey, entry.ExeNameKey) ||
+                        string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(entry.ExeNameKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        sessionIdsToRemove.Add(entry.SessionInstanceId);
+                    }
+                }
+
+                foreach (string key in sessionIdsToRemove)
                 {
                     _mutedByUs.Remove(key);
+                }
+
+                if (foundLiveSession && _pendingUnmuteProgramKeys.Count > 0)
+                {
+                    string normalizedName = ExtractFileNameSafe(normalizedProgramKey);
+                    List<string> pendingToRemove = new List<string>();
+                    foreach (string pk in _pendingUnmuteProgramKeys)
+                    {
+                        if (string.Equals(pk, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                            DoesKeyMatchSession(pk, normalizedProgramKey, normalizedName))
+                        {
+                            pendingToRemove.Add(pk);
+                        }
+                    }
+                    for (int i = 0; i < pendingToRemove.Count; i++)
+                    {
+                        _pendingUnmuteProgramKeys.Remove(pendingToRemove[i]);
+                    }
                 }
             }
             catch
@@ -204,10 +269,12 @@ namespace WindowsHider.Services
 
         public void UnmuteAll()
         {
-            if (_mutedByUs.Count == 0)
+            if (_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0)
             {
                 return;
             }
+
+            HashSet<string> resolvedPendingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             try
             {
@@ -215,14 +282,44 @@ namespace WindowsHider.Services
                 {
                     string instanceId = null;
                     sessionCtrl2.GetSessionInstanceIdentifier(out instanceId);
-                    uint pid = 0;
-                    sessionCtrl2.GetProcessId(out pid);
+
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    bool resolved = TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state);
 
                     MutedSessionEntry entry = FindMatchingEntry(instanceId, pid);
-                    if (entry != null)
+                    List<string> matchedPending = new List<string>();
+
+                    foreach (string pk in _pendingUnmuteProgramKeys)
+                    {
+                        bool match = (resolved && DoesKeyMatchSession(pk, fullKey, nameKey)) ||
+                                     (entry != null &&
+                                      (string.Equals(pk, entry.ProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(pk, entry.ExeNameKey, StringComparison.OrdinalIgnoreCase)));
+                        if (match)
+                        {
+                            matchedPending.Add(pk);
+                        }
+                    }
+
+                    if (entry != null || matchedPending.Count > 0)
                     {
                         Guid ctx = Guid.Empty;
                         volume.SetMute(false, ref ctx);
+
+                        if (resolved && state != AudioSessionStateExpired && pid != 0)
+                        {
+                            for (int i = 0; i < matchedPending.Count; i++)
+                            {
+                                resolvedPendingKeys.Add(matchedPending[i]);
+                            }
+                            if (entry != null && !string.IsNullOrEmpty(entry.ProgramKey))
+                            {
+                                resolvedPendingKeys.Add(entry.ProgramKey);
+                            }
+                        }
                     }
                 });
             }
@@ -232,7 +329,278 @@ namespace WindowsHider.Services
             finally
             {
                 _mutedByUs.Clear();
+                foreach (string key in resolvedPendingKeys)
+                {
+                    _pendingUnmuteProgramKeys.Remove(key);
+                }
             }
+        }
+
+        public bool ProcessPendingUnmutes()
+        {
+            if (_pendingUnmuteProgramKeys.Count == 0)
+            {
+                return false;
+            }
+
+            HashSet<string> resolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                EnumerateRenderSessions(delegate(IAudioSessionControl2 sessionCtrl2, ISimpleAudioVolume volume)
+                {
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    if (!TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state))
+                    {
+                        return;
+                    }
+
+                    List<string> matchedPending = null;
+                    foreach (string pk in _pendingUnmuteProgramKeys)
+                    {
+                        if (DoesKeyMatchSession(pk, fullKey, nameKey))
+                        {
+                            if (matchedPending == null)
+                            {
+                                matchedPending = new List<string>();
+                            }
+                            matchedPending.Add(pk);
+                        }
+                    }
+
+                    if (matchedPending == null)
+                    {
+                        return;
+                    }
+
+                    bool isMuted = false;
+                    if (volume.GetMute(out isMuted) == 0 && isMuted)
+                    {
+                        Guid ctx = Guid.Empty;
+                        volume.SetMute(false, ref ctx);
+                    }
+
+                    if (state != AudioSessionStateExpired && pid != 0)
+                    {
+                        for (int i = 0; i < matchedPending.Count; i++)
+                        {
+                            resolved.Add(matchedPending[i]);
+                        }
+                    }
+                });
+            }
+            catch
+            {
+            }
+
+            if (resolved.Count > 0)
+            {
+                foreach (string key in resolved)
+                {
+                    _pendingUnmuteProgramKeys.Remove(key);
+                }
+                return true;
+            }
+
+            return false;
+        }
+
+        public bool TryEnsureProgramUnmuted(HashSet<uint> targetPids, string programKey, string exeNameKey, out bool pendingKeysChanged)
+        {
+            pendingKeysChanged = false;
+            bool foundLiveSession = false;
+
+            try
+            {
+                EnumerateRenderSessions(delegate(IAudioSessionControl2 sessionCtrl2, ISimpleAudioVolume volume)
+                {
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    if (!TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state))
+                    {
+                        return;
+                    }
+
+                    bool matched = (targetPids != null && pid != 0 && targetPids.Contains(pid)) ||
+                                   DoesKeyMatchSession(programKey, fullKey, nameKey) ||
+                                   (string.IsNullOrEmpty(programKey) && !string.IsNullOrEmpty(exeNameKey) && DoesKeyMatchSession(exeNameKey, fullKey, nameKey));
+
+                    if (!matched)
+                    {
+                        return;
+                    }
+
+                    bool isMuted = false;
+                    if (volume.GetMute(out isMuted) == 0 && isMuted)
+                    {
+                        Guid ctx = Guid.Empty;
+                        volume.SetMute(false, ref ctx);
+                    }
+
+                    if (state != AudioSessionStateExpired && pid != 0)
+                    {
+                        foundLiveSession = true;
+                    }
+                });
+            }
+            catch
+            {
+            }
+
+            if (foundLiveSession && _pendingUnmuteProgramKeys.Count > 0)
+            {
+                List<string> pendingToRemove = new List<string>();
+                foreach (string pk in _pendingUnmuteProgramKeys)
+                {
+                    if ((!string.IsNullOrEmpty(programKey) && string.Equals(pk, programKey, StringComparison.OrdinalIgnoreCase)) ||
+                        DoesKeyMatchSession(pk, programKey, exeNameKey))
+                    {
+                        pendingToRemove.Add(pk);
+                    }
+                }
+                for (int i = 0; i < pendingToRemove.Count; i++)
+                {
+                    if (_pendingUnmuteProgramKeys.Remove(pendingToRemove[i]))
+                    {
+                        pendingKeysChanged = true;
+                    }
+                }
+            }
+
+            return foundLiveSession;
+        }
+
+        internal static string TryExtractExeNameFromSessionIdentifier(string sessionId)
+        {
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                return string.Empty;
+            }
+
+            int pipeIndex = sessionId.IndexOf('|');
+            if (pipeIndex < 0 || pipeIndex + 1 >= sessionId.Length)
+            {
+                return string.Empty;
+            }
+
+            int pathStart = pipeIndex + 1;
+            int endIndex = sessionId.IndexOf("%b", pathStart, StringComparison.OrdinalIgnoreCase);
+            if (endIndex < 0)
+            {
+                endIndex = sessionId.Length;
+            }
+
+            if (endIndex <= pathStart)
+            {
+                return string.Empty;
+            }
+
+            string pathPart = sessionId.Substring(pathStart, endIndex - pathStart).Trim();
+            if (string.IsNullOrEmpty(pathPart) || pathPart[0] == '#')
+            {
+                return string.Empty;
+            }
+
+            int lastSep = pathPart.LastIndexOfAny(new char[] { '\\', '/' });
+            string fileName = (lastSep >= 0 && lastSep + 1 < pathPart.Length)
+                ? pathPart.Substring(lastSep + 1)
+                : pathPart;
+
+            if (string.IsNullOrEmpty(fileName) || fileName[0] == '#')
+            {
+                return string.Empty;
+            }
+
+            if (!fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            return fileName.ToLowerInvariant();
+        }
+
+        internal static bool DoesKeyMatchSession(string targetKey, string sessionFullKey, string sessionNameKey)
+        {
+            if (string.IsNullOrEmpty(targetKey))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(sessionFullKey))
+            {
+                if (targetKey.IndexOf('\\') >= 0 || targetKey.IndexOf('/') >= 0)
+                {
+                    return string.Equals(targetKey, sessionFullKey, StringComparison.OrdinalIgnoreCase);
+                }
+                return string.Equals(targetKey, sessionNameKey, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (string.IsNullOrEmpty(sessionNameKey))
+            {
+                return false;
+            }
+
+            string targetName = ExtractFileNameSafe(targetKey);
+            return !string.IsNullOrEmpty(targetName) &&
+                   string.Equals(targetName, sessionNameKey, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ExtractFileNameSafe(string pathOrName)
+        {
+            if (string.IsNullOrEmpty(pathOrName))
+            {
+                return string.Empty;
+            }
+            string trimmed = pathOrName.Trim();
+            int lastSep = trimmed.LastIndexOfAny(new char[] { '\\', '/' });
+            string name = (lastSep >= 0 && lastSep + 1 < trimmed.Length)
+                ? trimmed.Substring(lastSep + 1)
+                : trimmed;
+            return name.ToLowerInvariant();
+        }
+
+        private static bool TryResolveSessionInfo(
+            IAudioSessionControl2 sessionCtrl2,
+            out uint pid,
+            out string fullKey,
+            out string nameKey,
+            out int state)
+        {
+            pid = 0;
+            fullKey = string.Empty;
+            nameKey = string.Empty;
+            state = 0;
+
+            sessionCtrl2.GetState(out state);
+
+            if (sessionCtrl2.IsSystemSoundsSession() == 0)
+            {
+                return false;
+            }
+
+            sessionCtrl2.GetProcessId(out pid);
+
+            string exePath = (pid != 0) ? NativeMethods.TryGetProcessExePath(pid) : string.Empty;
+            string exeName = string.IsNullOrEmpty(exePath) ? string.Empty : Path.GetFileName(exePath);
+
+            if (string.IsNullOrEmpty(exeName))
+            {
+                string sessionId;
+                if (sessionCtrl2.GetSessionIdentifier(out sessionId) == 0 && !string.IsNullOrEmpty(sessionId))
+                {
+                    exeName = TryExtractExeNameFromSessionIdentifier(sessionId);
+                }
+            }
+
+            fullKey = !string.IsNullOrEmpty(exePath) ? ConfigService.NormalizeProgramKey(exePath, exeName) : string.Empty;
+            nameKey = ConfigService.NormalizeProgramKey(null, exeName);
+
+            return pid != 0 || !string.IsNullOrEmpty(fullKey) || !string.IsNullOrEmpty(nameKey);
         }
 
         public int ProbeEndpointCount()

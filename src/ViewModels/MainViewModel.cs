@@ -26,6 +26,21 @@ namespace WindowsHider.ViewModels
         private readonly ObservableCollection<ProgramItemViewModel> _programs;
         private readonly Dictionary<string, ProgramItemViewModel> _programLookup;
 
+        private const double LaunchAudioWatchMaxSeconds = 120.0;
+        private const double LaunchAudioFastPollSeconds = 30.0;
+
+        private class LaunchAudioWatchState
+        {
+            public string ProgramKey { get; set; }
+            public string ExeNameKey { get; set; }
+            public HashSet<uint> KnownPids { get; set; }
+            public bool VerifiedForCurrentRun { get; set; }
+            public DateTime WatchStartedUtc { get; set; }
+        }
+
+        private readonly Dictionary<string, LaunchAudioWatchState> _launchAudioWatches =
+            new Dictionary<string, LaunchAudioWatchState>(StringComparer.OrdinalIgnoreCase);
+
         private bool _isLoading;
         private bool _isSelfHidden;
         private bool _isRefreshPaused;
@@ -118,6 +133,28 @@ namespace WindowsHider.ViewModels
         {
             get { return _isRefreshPaused; }
             set { _isRefreshPaused = value; }
+        }
+
+        public bool HasActiveFastAudioWatches
+        {
+            get
+            {
+                if (_hideService.HiddenWindowCount > 0 || !_config.MuteHiddenApps || _launchAudioWatches.Count == 0)
+                {
+                    return false;
+                }
+
+                DateTime nowUtc = DateTime.UtcNow;
+                foreach (LaunchAudioWatchState watch in _launchAudioWatches.Values)
+                {
+                    if (!watch.VerifiedForCurrentRun &&
+                        (nowUtc - watch.WatchStartedUtc).TotalSeconds <= LaunchAudioFastPollSeconds)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
         }
 
         public string SelectedTheme
@@ -214,6 +251,7 @@ namespace WindowsHider.ViewModels
                     if (!value)
                     {
                         _audioMuteService.UnmuteAll();
+                        _hideService.PersistJournal();
                     }
                 }
             }
@@ -373,12 +411,26 @@ namespace WindowsHider.ViewModels
                         vm.WindowCount = open.WindowHandles.Count;
                         vm.IsRunning = true;
                         vm.IsHiddenByUs = isHidden;
+
+                        if (vm.IsMarkedForHide && !isHidden)
+                        {
+                            TrackMarkedProgramOpen(vm, open.ProcessIds);
+                        }
+                        else if (!vm.IsMarkedForHide)
+                        {
+                            _launchAudioWatches.Remove(vm.ProgramKey);
+                        }
                     }
                     else
                     {
                         vm.WindowCount = 0;
                         vm.IsRunning = isHidden;
                         vm.IsHiddenByUs = isHidden;
+
+                        if (!isHidden)
+                        {
+                            _launchAudioWatches.Remove(vm.ProgramKey);
+                        }
 
                         if (!vm.IsMarkedForHide && !isHidden)
                         {
@@ -422,6 +474,148 @@ namespace WindowsHider.ViewModels
             OnPropertyChanged("HiddenCount");
             OnPropertyChanged("HasHiddenWindows");
             OnPropertyChanged("HiddenCountText");
+
+            ProcessAudioHealing();
+        }
+
+        public void ProcessAudioHealing()
+        {
+            if (_hideService.HiddenWindowCount > 0)
+            {
+                return;
+            }
+
+            bool journalDirty = false;
+
+            if (_audioMuteService.HasPendingUnmutes)
+            {
+                if (_audioMuteService.ProcessPendingUnmutes())
+                {
+                    journalDirty = true;
+                }
+            }
+
+            if (_config.MuteHiddenApps && _launchAudioWatches.Count > 0)
+            {
+                DateTime nowUtc = DateTime.UtcNow;
+                foreach (LaunchAudioWatchState watch in _launchAudioWatches.Values)
+                {
+                    if (watch.VerifiedForCurrentRun)
+                    {
+                        continue;
+                    }
+
+                    if ((nowUtc - watch.WatchStartedUtc).TotalSeconds > LaunchAudioWatchMaxSeconds)
+                    {
+                        watch.VerifiedForCurrentRun = true;
+                        continue;
+                    }
+
+                    bool pendingChanged;
+                    bool foundLiveSession = _audioMuteService.TryEnsureProgramUnmuted(
+                        watch.KnownPids,
+                        watch.ProgramKey,
+                        watch.ExeNameKey,
+                        out pendingChanged);
+
+                    if (pendingChanged)
+                    {
+                        journalDirty = true;
+                    }
+
+                    if (foundLiveSession)
+                    {
+                        watch.VerifiedForCurrentRun = true;
+                    }
+                }
+            }
+
+            if (journalDirty)
+            {
+                _hideService.PersistJournal();
+            }
+        }
+
+        private void TrackMarkedProgramOpen(ProgramItemViewModel vm, HashSet<uint> processIds)
+        {
+            string exeNameKey = ConfigService.NormalizeProgramKey(null, vm.ExeName);
+            LaunchAudioWatchState watch;
+            if (!_launchAudioWatches.TryGetValue(vm.ProgramKey, out watch))
+            {
+                watch = new LaunchAudioWatchState();
+                watch.ProgramKey = vm.ProgramKey;
+                watch.ExeNameKey = exeNameKey;
+                watch.KnownPids = new HashSet<uint>();
+                if (processIds != null)
+                {
+                    foreach (uint pid in processIds)
+                    {
+                        if (pid != 0)
+                        {
+                            watch.KnownPids.Add(pid);
+                        }
+                    }
+                }
+                watch.VerifiedForCurrentRun = false;
+                watch.WatchStartedUtc = DateTime.UtcNow;
+                _launchAudioWatches[vm.ProgramKey] = watch;
+                return;
+            }
+
+            watch.ExeNameKey = exeNameKey;
+
+            if (watch.KnownPids.Count == 0)
+            {
+                if (processIds != null)
+                {
+                    foreach (uint pid in processIds)
+                    {
+                        if (pid != 0)
+                        {
+                            watch.KnownPids.Add(pid);
+                        }
+                    }
+                }
+                return;
+            }
+
+            bool hasOverlap = false;
+            if (processIds != null)
+            {
+                foreach (uint pid in processIds)
+                {
+                    if (pid != 0 && watch.KnownPids.Contains(pid))
+                    {
+                        hasOverlap = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!hasOverlap && processIds != null && processIds.Count > 0)
+            {
+                // Process exited and restarted with new PIDs between refresh ticks
+                watch.KnownPids.Clear();
+                foreach (uint pid in processIds)
+                {
+                    if (pid != 0)
+                    {
+                        watch.KnownPids.Add(pid);
+                    }
+                }
+                watch.VerifiedForCurrentRun = false;
+                watch.WatchStartedUtc = DateTime.UtcNow;
+            }
+            else if (processIds != null)
+            {
+                foreach (uint pid in processIds)
+                {
+                    if (pid != 0)
+                    {
+                        watch.KnownPids.Add(pid);
+                    }
+                }
+            }
         }
 
         private void LoadInitialMarkedPrograms()
@@ -471,12 +665,28 @@ namespace WindowsHider.ViewModels
 
             SyncMarkedProgramsToConfig();
 
-            if (!item.IsMarkedForHide)
+            if (item.IsMarkedForHide)
             {
+                if (item.IsRunning && !item.IsHiddenByUs && !_launchAudioWatches.ContainsKey(item.ProgramKey))
+                {
+                    LaunchAudioWatchState existingRun = new LaunchAudioWatchState();
+                    existingRun.ProgramKey = item.ProgramKey;
+                    existingRun.ExeNameKey = ConfigService.NormalizeProgramKey(null, item.ExeName);
+                    existingRun.KnownPids = new HashSet<uint>();
+                    existingRun.VerifiedForCurrentRun = true;
+                    existingRun.WatchStartedUtc = DateTime.UtcNow;
+                    _launchAudioWatches[item.ProgramKey] = existingRun;
+                }
+            }
+            else
+            {
+                _launchAudioWatches.Remove(item.ProgramKey);
+
                 if (item.IsHiddenByUs)
                 {
                     _hideService.RestoreProgram(item.ProgramKey);
                     _audioMuteService.UnmuteProgram(item.ProgramKey);
+                    _hideService.PersistJournal();
                     NotifyHiddenStateChanged();
                     RefreshPrograms();
                 }
@@ -575,6 +785,7 @@ namespace WindowsHider.ViewModels
 
                 _hideService.RestoreAll();
                 _audioMuteService.UnmuteAll();
+                _hideService.PersistJournal();
 
                 Process.Start(psi);
                 if (Application.Current != null)
