@@ -13,7 +13,7 @@ namespace WindowsHider.Views
     public class HotkeyCaptureDialog : Window
     {
         private readonly LocalizationService _loc;
-        private readonly HotkeyConfig _otherBinding;
+        private readonly HotkeyConfig[] _otherBindings;
         private readonly Func<HotkeyConfig, bool> _applyHotkeyTest;
 
         private readonly TextBlock _previewText;
@@ -27,13 +27,13 @@ namespace WindowsHider.Views
             LocalizationService loc,
             string dialogTitle,
             HotkeyConfig currentBinding,
-            HotkeyConfig otherBinding,
+            HotkeyConfig[] otherBindings,
             bool isDark,
             Func<HotkeyConfig, bool> applyHotkeyTest)
         {
             Owner = owner;
             _loc = loc;
-            _otherBinding = otherBinding;
+            _otherBindings = otherBindings ?? new HotkeyConfig[0];
             _applyHotkeyTest = applyHotkeyTest;
             _capturedBinding = currentBinding != null ? currentBinding.Clone() : null;
 
@@ -189,7 +189,7 @@ namespace WindowsHider.Views
             HotkeyConfig candidate = new HotkeyConfig(mods, (uint)vk);
             _previewText.Text = candidate.FormatDisplayString();
 
-            if (_otherBinding != null && candidate.EqualsBinding(_otherBinding))
+            if (IsDuplicate(candidate))
             {
                 _errorText.Text = _loc["HotkeyErrorDuplicate"];
                 _saveButton.IsEnabled = false;
@@ -208,7 +208,7 @@ namespace WindowsHider.Views
                 return;
             }
 
-            if (_otherBinding != null && _capturedBinding.EqualsBinding(_otherBinding))
+            if (IsDuplicate(_capturedBinding))
             {
                 _errorText.Text = _loc["HotkeyErrorDuplicate"];
                 return;
@@ -222,6 +222,22 @@ namespace WindowsHider.Views
 
             DialogResult = true;
             Close();
+        }
+
+        private bool IsDuplicate(HotkeyConfig candidate)
+        {
+            if (candidate == null || _otherBindings == null)
+            {
+                return false;
+            }
+            for (int i = 0; i < _otherBindings.Length; i++)
+            {
+                if (_otherBindings[i] != null && candidate.EqualsBinding(_otherBindings[i]))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool IsModifierKey(Key key)

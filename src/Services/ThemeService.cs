@@ -142,6 +142,9 @@ namespace WindowsHider.Services
                 SetBrush(res, "KeycapShowBg", 39, 50, 66);       // #273242
                 SetBrush(res, "KeycapShowBorder", 75, 85, 99);   // #4B5563
                 SetBrush(res, "KeycapShowFg", 243, 244, 246);    // #F3F4F6
+                SetBrush(res, "KeycapCloseBg", 69, 26, 26);      // #451A1A
+                SetBrush(res, "KeycapCloseBorder", 220, 38, 38); // #DC2626
+                SetBrush(res, "KeycapCloseFg", 254, 202, 202);   // #FECACA
 
                 SetBrush(res, "ToggleTrackOff", 75, 85, 99);     // #4B5563
                 SetBrush(res, "BadgeBg", 30, 58, 138);           // #1E3A8A
@@ -157,6 +160,10 @@ namespace WindowsHider.Services
                 SetBrush(res, "ErrorBannerBg", 69, 10, 10);      // #450A0A
                 SetBrush(res, "ErrorBannerBorder", 153, 27, 27); // #991B1B
                 SetBrush(res, "ErrorBannerFg", 254, 202, 202);   // #FECACA
+
+                SetBrushArgb(res, "ScrollThumbBg", 95, 156, 163, 175);
+                SetBrushArgb(res, "ScrollThumbHoverBg", 155, 156, 163, 175);
+                SetBrushArgb(res, "ScrollThumbDragBg", 210, 209, 213, 219);
 
                 window.Background = CreateFrozenBrush(17, 24, 39);
             }
@@ -195,6 +202,9 @@ namespace WindowsHider.Services
                 SetBrush(res, "KeycapShowBg", 243, 244, 246);    // #F3F4F6
                 SetBrush(res, "KeycapShowBorder", 209, 213, 219);// #D1D5DB
                 SetBrush(res, "KeycapShowFg", 17, 24, 39);       // #111827
+                SetBrush(res, "KeycapCloseBg", 254, 242, 242);   // #FEF2F2
+                SetBrush(res, "KeycapCloseBorder", 254, 202, 202);// #FECACA
+                SetBrush(res, "KeycapCloseFg", 153, 27, 27);     // #991B1B
 
                 SetBrush(res, "ToggleTrackOff", 209, 213, 219);  // #D1D5DB
                 SetBrush(res, "BadgeBg", 219, 234, 254);         // #DBEAFE
@@ -211,6 +221,10 @@ namespace WindowsHider.Services
                 SetBrush(res, "ErrorBannerBorder", 254, 202, 202);// #FECACA
                 SetBrush(res, "ErrorBannerFg", 153, 27, 27);     // #991B1B
 
+                SetBrushArgb(res, "ScrollThumbBg", 95, 107, 114, 128);
+                SetBrushArgb(res, "ScrollThumbHoverBg", 155, 75, 85, 99);
+                SetBrushArgb(res, "ScrollThumbDragBg", 210, 55, 65, 81);
+
                 window.Background = CreateFrozenBrush(243, 244, 246);
             }
 
@@ -223,6 +237,13 @@ namespace WindowsHider.Services
         private static void SetBrush(ResourceDictionary res, string key, byte r, byte g, byte b)
         {
             res[key] = CreateFrozenBrush(r, g, b);
+        }
+
+        private static void SetBrushArgb(ResourceDictionary res, string key, byte a, byte r, byte g, byte b)
+        {
+            SolidColorBrush brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            brush.Freeze();
+            res[key] = brush;
         }
 
         private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)

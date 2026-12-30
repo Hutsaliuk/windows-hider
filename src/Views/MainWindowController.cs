@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Markup;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WindowsHider.Models;
@@ -34,6 +35,7 @@ namespace WindowsHider.Views
         private HwndSource _hwndSource;
         private IntPtr _hwnd;
         private int _openDropdownCount;
+        private bool _isExplicitCloseAfterHidden;
         private bool _disposed;
 
         public MainWindowController(
@@ -59,18 +61,35 @@ namespace WindowsHider.Views
 
             _viewModel.RequestChangeHideHotkey += OnChangeHideHotkey;
             _viewModel.RequestChangeShowHotkey += OnChangeShowHotkey;
+            _viewModel.RequestChangeCloseHotkey += OnChangeCloseHotkey;
             _viewModel.RequestHideNow += ExecuteHideAll;
             _viewModel.RequestShowAllNow += ExecuteShowAll;
+            _viewModel.RequestCloseHiddenNow += OnCloseHiddenButtonClick;
             _viewModel.RequestThemeUpdate += ApplyCurrentTheme;
             _viewModel.RequestElevationFailed += OnElevationFailed;
+            _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
             SystemEvents.UserPreferenceChanged += OnSystemUserPreferenceChanged;
 
             _hotkeyManager.HideHotkeyPressed += ExecuteHideAll;
             _hotkeyManager.ShowHotkeyPressed += ExecuteShowAll;
+            _hotkeyManager.CloseHotkeyPressed += OnCloseHiddenHotkeyPressed;
 
             _window.SourceInitialized += OnWindowSourceInitialized;
+            _window.Loaded += OnWindowLoaded;
+            _window.SizeChanged += OnWindowLoadedOrResized;
             _window.Closing += OnWindowClosing;
+
+            ScrollViewer rootScroll = _window.FindName("RootScrollViewer") as ScrollViewer;
+            if (rootScroll != null)
+            {
+                rootScroll.SizeChanged += OnWindowLoadedOrResized;
+            }
+            Grid rootContent = _window.FindName("RootContentGrid") as Grid;
+            if (rootContent != null)
+            {
+                rootContent.SizeChanged += OnRootContentSizeChanged;
+            }
 
             // Pause periodic list mutation while any ComboBox dropdown is open
             EventManager.RegisterClassHandler(typeof(ComboBox), FrameworkElement.LoadedEvent, new RoutedEventHandler(OnComboBoxLoaded));
@@ -107,9 +126,10 @@ namespace WindowsHider.Views
                 NativeMethods.ChangeWindowMessageFilterEx(_hwnd, _wakeupMessageId, NativeMethods.MSGFLT_ALLOW, IntPtr.Zero);
             }
 
-            _hotkeyManager.Initialize(_hwnd, _viewModel.Config.HideHotkey, _viewModel.Config.ShowHotkey);
+            _hotkeyManager.Initialize(_hwnd, _viewModel.Config.HideHotkey, _viewModel.Config.ShowHotkey, _viewModel.Config.CloseHotkey);
             ApplyCurrentTheme();
             UpdateHotkeyWarningState();
+            ApplyResponsiveWindowLayout(_window);
 
             _audioWatchTimer = new DispatcherTimer();
             _audioWatchTimer.Interval = TimeSpan.FromMilliseconds(1000);
@@ -264,6 +284,317 @@ namespace WindowsHider.Views
             SyncAudioWatchTimer();
         }
 
+        private void OnCloseHiddenButtonClick()
+        {
+            ExecuteCloseHidden(false);
+        }
+
+        private void OnCloseHiddenHotkeyPressed()
+        {
+            ExecuteCloseHidden(true);
+        }
+
+        private void ExecuteCloseHidden(bool fromHotkey)
+        {
+            if (_hideService.IsClosingHidden || _viewModel.IsClosingHidden)
+            {
+                return;
+            }
+
+            int hiddenCount = _hideService.HiddenWindowCount;
+            if (hiddenCount == 0)
+            {
+                if (fromHotkey && _viewModel.IsSelfHidden && _viewModel.CloseSelfWindow)
+                {
+                    _isExplicitCloseAfterHidden = true;
+                    _window.Close();
+                }
+                return;
+            }
+
+            if (_audioWatchTimer != null)
+            {
+                _audioWatchTimer.Stop();
+            }
+
+            _viewModel.IsClosingHidden = true;
+            _viewModel.NotifyHiddenStateChanged();
+
+            _hideService.CloseAllHiddenProgramsAsync(5000, delegate()
+            {
+                _viewModel.IsClosingHidden = false;
+                _viewModel.NotifyHiddenStateChanged();
+
+                if (_viewModel.CloseSelfWindow)
+                {
+                    _isExplicitCloseAfterHidden = true;
+                    _window.Close();
+                }
+                else if (!_viewModel.IsSelfHidden && _window.IsVisible)
+                {
+                    _viewModel.RefreshPrograms();
+                    SyncAudioWatchTimer();
+                }
+            });
+        }
+
+        private void OnWindowLoaded(object sender, RoutedEventArgs e)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            ApplyResponsiveWindowLayout(_window);
+            _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate()
+            {
+                if (!_disposed)
+                {
+                    ApplyResponsiveWindowLayout(_window);
+                }
+            }));
+        }
+
+        private void OnWindowLoadedOrResized(object sender, EventArgs e)
+        {
+            if (!_disposed)
+            {
+                ApplyResponsiveWindowLayout(_window);
+            }
+        }
+
+        private void OnRootContentSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!_disposed)
+            {
+                ScrollViewer rootScroll = _window.FindName("RootScrollViewer") as ScrollViewer;
+                SyncScrollViewerExtent(rootScroll, sender as FrameworkElement);
+            }
+        }
+
+        private static void SyncScrollViewerExtent(ScrollViewer rootScroll, FrameworkElement rootContent)
+        {
+            if (rootScroll == null || rootContent == null || rootContent.ActualHeight <= 0.0)
+            {
+                return;
+            }
+
+            double expectedExtent = rootContent.ActualHeight + rootContent.Margin.Top + rootContent.Margin.Bottom;
+            if (Math.Abs(rootScroll.ExtentHeight - expectedExtent) > 0.5)
+            {
+                UIElement presenter = VisualTreeHelper.GetParent(rootContent) as UIElement;
+                if (presenter != null)
+                {
+                    presenter.InvalidateMeasure();
+                }
+                rootScroll.InvalidateMeasure();
+                rootScroll.InvalidateScrollInfo();
+            }
+        }
+
+        private void OnViewModelPropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (_disposed || e == null)
+            {
+                return;
+            }
+            if (e.PropertyName == "SelectedLanguage" ||
+                e.PropertyName == "HideHotkeyText" ||
+                e.PropertyName == "ShowHotkeyText" ||
+                e.PropertyName == "CloseHotkeyText")
+            {
+                _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate()
+                {
+                    if (!_disposed)
+                    {
+                        ApplyResponsiveWindowLayout(_window);
+                    }
+                }));
+            }
+        }
+
+        public static void ApplyResponsiveWindowLayout(Window window)
+        {
+            if (window == null)
+            {
+                return;
+            }
+
+            ScrollViewer rootScroll = window.FindName("RootScrollViewer") as ScrollViewer;
+            Grid rootContent = window.FindName("RootContentGrid") as Grid;
+            if (rootScroll != null && rootContent != null && rootScroll.ViewportHeight > 36.0)
+            {
+                rootContent.MinHeight = rootScroll.ViewportHeight - 36.0;
+            }
+
+            Grid cardsGrid = window.FindName("HotkeyCardsGrid") as Grid;
+            Border hideCard = window.FindName("HideCardBorder") as Border;
+            Border showCard = window.FindName("ShowCardBorder") as Border;
+            Border closeCard = window.FindName("CloseCardBorder") as Border;
+            if (cardsGrid == null || hideCard == null || showCard == null || closeCard == null)
+            {
+                return;
+            }
+
+            double reqHide = MeasureCardActionMinWidth(window, "HideKeycapText", "HideChangeBtn", "HideActionBtn");
+            double reqShow = MeasureCardActionMinWidth(window, "ShowKeycapText", "ShowChangeBtn", "ShowActionBtn");
+            double reqClose = MeasureCardActionMinWidth(window, "CloseKeycapText", "CloseChangeBtn", "CloseActionBtn");
+            double maxCardReq = Math.Max(reqHide, Math.Max(reqShow, reqClose));
+
+            double availWidth = cardsGrid.ActualWidth;
+            if (availWidth <= 0)
+            {
+                double winW = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+                availWidth = winW - 52.0;
+            }
+
+            int desiredMode;
+            if (availWidth >= (3.0 * maxCardReq) + 24.0)
+            {
+                desiredMode = 3;
+            }
+            else if (availWidth >= (2.0 * maxCardReq) + 12.0)
+            {
+                desiredMode = 2;
+            }
+            else
+            {
+                desiredMode = 1;
+            }
+
+            int currentColCount = cardsGrid.ColumnDefinitions.Count;
+            int currentMode = (currentColCount == 5) ? 3 : ((currentColCount == 3) ? 2 : 1);
+            if (currentMode == desiredMode && cardsGrid.RowDefinitions.Count > 0)
+            {
+                SyncScrollViewerExtent(rootScroll, rootContent);
+                return;
+            }
+
+            cardsGrid.ColumnDefinitions.Clear();
+            cardsGrid.RowDefinitions.Clear();
+
+            if (desiredMode == 3)
+            {
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                SetCardPlacement(hideCard, 0, 0, 1);
+                SetCardPlacement(showCard, 0, 2, 1);
+                SetCardPlacement(closeCard, 0, 4, 1);
+            }
+            else if (desiredMode == 2)
+            {
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                SetCardPlacement(hideCard, 0, 0, 1);
+                SetCardPlacement(showCard, 0, 2, 1);
+                SetCardPlacement(closeCard, 2, 0, 3);
+            }
+            else
+            {
+                cardsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+                cardsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                SetCardPlacement(hideCard, 0, 0, 1);
+                SetCardPlacement(showCard, 2, 0, 1);
+                SetCardPlacement(closeCard, 4, 0, 1);
+            }
+
+            SyncScrollViewerExtent(rootScroll, rootContent);
+        }
+
+        private static void SetCardPlacement(UIElement card, int row, int col, int colSpan)
+        {
+            Grid.SetRow(card, row);
+            Grid.SetColumn(card, col);
+            Grid.SetColumnSpan(card, colSpan);
+        }
+
+        private static double MeasureCardActionMinWidth(Window window, string keycapName, string changeBtnName, string actionBtnName)
+        {
+            TextBlock keycap = window.FindName(keycapName) as TextBlock;
+            Button changeBtn = window.FindName(changeBtnName) as Button;
+            Button actionBtn = window.FindName(actionBtnName) as Button;
+
+            double wKey = 120.0;
+            double wChange = 72.0;
+            double wAction = 120.0;
+
+            if (keycap != null)
+            {
+                wKey = MeasureTextWidthDetached(
+                    keycap.Text,
+                    keycap.FontFamily,
+                    keycap.FontSize,
+                    keycap.FontWeight,
+                    keycap.FontStyle,
+                    keycap.FontStretch);
+            }
+            if (changeBtn != null)
+            {
+                wChange = MeasureButtonWidthSafe(changeBtn);
+            }
+            if (actionBtn != null)
+            {
+                wAction = MeasureButtonWidthSafe(actionBtn);
+            }
+
+            // Keycap padding/border (22) + gap (8) + gap between buttons (6) + card horizontal padding/border + small buffer (40)
+            return wKey + 22.0 + 8.0 + wChange + 6.0 + wAction + 40.0;
+        }
+
+        private static double MeasureButtonWidthSafe(Button btn)
+        {
+            if (btn.ActualWidth > 0.0)
+            {
+                return btn.ActualWidth;
+            }
+            string text = btn.Content as string;
+            if (text == null)
+            {
+                text = string.Empty;
+            }
+            double textW = MeasureTextWidthDetached(
+                text,
+                btn.FontFamily,
+                btn.FontSize,
+                btn.FontWeight,
+                btn.FontStyle,
+                btn.FontStretch);
+            return textW + btn.Padding.Left + btn.Padding.Right + btn.BorderThickness.Left + btn.BorderThickness.Right;
+        }
+
+        private static double MeasureTextWidthDetached(
+            string text,
+            FontFamily fontFamily,
+            double fontSize,
+            FontWeight fontWeight,
+            FontStyle fontStyle,
+            FontStretch fontStretch)
+        {
+            TextBlock probe = new TextBlock();
+            probe.Text = text ?? string.Empty;
+            if (fontFamily != null) probe.FontFamily = fontFamily;
+            if (fontSize > 0.0) probe.FontSize = fontSize;
+            probe.FontWeight = fontWeight;
+            probe.FontStyle = fontStyle;
+            probe.FontStretch = fontStretch;
+            probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return probe.DesiredSize.Width;
+        }
+
         private void OnChangeHideHotkey()
         {
             _hotkeyManager.Suspend();
@@ -274,7 +605,7 @@ namespace WindowsHider.Views
                     _loc,
                     _loc["HotkeyDialogTitleHide"],
                     _viewModel.Config.HideHotkey,
-                    _viewModel.Config.ShowHotkey,
+                    new HotkeyConfig[] { _viewModel.Config.ShowHotkey, _viewModel.Config.CloseHotkey },
                     _viewModel.IsDarkThemeActive,
                     delegate(HotkeyConfig candidate)
                     {
@@ -305,7 +636,7 @@ namespace WindowsHider.Views
                     _loc,
                     _loc["HotkeyDialogTitleShow"],
                     _viewModel.Config.ShowHotkey,
-                    _viewModel.Config.HideHotkey,
+                    new HotkeyConfig[] { _viewModel.Config.HideHotkey, _viewModel.Config.CloseHotkey },
                     _viewModel.IsDarkThemeActive,
                     delegate(HotkeyConfig candidate)
                     {
@@ -326,11 +657,43 @@ namespace WindowsHider.Views
             }
         }
 
+        private void OnChangeCloseHotkey()
+        {
+            _hotkeyManager.Suspend();
+            try
+            {
+                HotkeyCaptureDialog dlg = new HotkeyCaptureDialog(
+                    _window,
+                    _loc,
+                    _loc["HotkeyDialogTitleClose"],
+                    _viewModel.Config.CloseHotkey,
+                    new HotkeyConfig[] { _viewModel.Config.HideHotkey, _viewModel.Config.ShowHotkey },
+                    _viewModel.IsDarkThemeActive,
+                    delegate(HotkeyConfig candidate)
+                    {
+                        return _hotkeyManager.TryUpdateCloseHotkey(candidate);
+                    });
+
+                if (dlg.ShowDialog() == true && dlg.ResultBinding != null)
+                {
+                    _viewModel.Config.CloseHotkey = dlg.ResultBinding.Clone();
+                    _configService.Save(_viewModel.Config);
+                    _viewModel.NotifyHotkeysUpdated();
+                }
+            }
+            finally
+            {
+                _hotkeyManager.Resume();
+                UpdateHotkeyWarningState();
+            }
+        }
+
         private void UpdateHotkeyWarningState()
         {
             List<string> failed = new List<string>();
             if (!_hotkeyManager.IsHideRegistered) failed.Add(_viewModel.HideHotkeyText);
             if (!_hotkeyManager.IsShowRegistered) failed.Add(_viewModel.ShowHotkeyText);
+            if (!_hotkeyManager.IsCloseRegistered) failed.Add(_viewModel.CloseHotkeyText);
             _viewModel.SetHotkeyWarning(string.Join(", ", failed.ToArray()));
         }
 
@@ -404,9 +767,21 @@ namespace WindowsHider.Views
             }
 
             // Guarantee no hidden windows or muted audio remain orphaned on exit
-            _hideService.RestoreAll();
-            _audioMuteService.UnmuteAll();
-            _hideService.PersistJournal();
+            if (_hideService.IsClosingHidden)
+            {
+                _hideService.ForceCompletePendingCloseSync();
+            }
+            else if (_isExplicitCloseAfterHidden)
+            {
+                _audioMuteService.UnmuteAll();
+                _hideService.PersistJournal();
+            }
+            else
+            {
+                _hideService.RestoreAll();
+                _audioMuteService.UnmuteAll();
+                _hideService.PersistJournal();
+            }
             Dispose();
         }
 
@@ -448,6 +823,19 @@ namespace WindowsHider.Views
                 return;
             }
             _disposed = true;
+            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _window.Loaded -= OnWindowLoaded;
+            _window.SizeChanged -= OnWindowLoadedOrResized;
+            ScrollViewer rootScroll = _window.FindName("RootScrollViewer") as ScrollViewer;
+            if (rootScroll != null)
+            {
+                rootScroll.SizeChanged -= OnWindowLoadedOrResized;
+            }
+            Grid rootContent = _window.FindName("RootContentGrid") as Grid;
+            if (rootContent != null)
+            {
+                rootContent.SizeChanged -= OnRootContentSizeChanged;
+            }
             SystemEvents.UserPreferenceChanged -= OnSystemUserPreferenceChanged;
             _hotkeyManager.Dispose();
             _hideService.Dispose();

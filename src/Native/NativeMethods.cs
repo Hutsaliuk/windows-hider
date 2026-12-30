@@ -7,6 +7,14 @@ namespace WindowsHider.Native
     internal static class NativeMethods
     {
         internal delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+        internal delegate void WinEventDelegate(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime);
 
         internal const int SW_HIDE = 0;
         internal const int SW_SHOWNORMAL = 1;
@@ -25,7 +33,20 @@ namespace WindowsHider.Native
         internal const uint WS_EX_TOPMOST = 0x00000008;
         internal const uint WS_EX_TOOLWINDOW = 0x00000080;
         internal const uint WS_EX_APPWINDOW = 0x00040000;
+        internal const uint WS_EX_LAYERED = 0x00080000;
+        internal const uint LWA_ALPHA = 0x00000002;
         internal const uint ASFW_ANY = 0xFFFFFFFF;
+
+        internal const uint WM_CLOSE = 0x0010;
+        internal const uint WM_COMMAND = 0x0111;
+        internal const uint BM_CLICK = 0x00F5;
+        internal const int BN_CLICKED = 0;
+        internal const uint GA_ROOT = 2;
+
+        internal const uint EVENT_OBJECT_CREATE = 0x8000;
+        internal const uint EVENT_OBJECT_SHOW = 0x8002;
+        internal const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        internal const int OBJID_WINDOW = 0;
 
         internal static readonly IntPtr HWND_TOP = new IntPtr(0);
         internal static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
@@ -43,7 +64,12 @@ namespace WindowsHider.Native
         internal const uint SWP_NOACTIVATE = 0x0010;
         internal const uint SWP_FRAMECHANGED = 0x0020;
 
+        internal const uint PROCESS_TERMINATE = 0x0001;
+        internal const uint PROCESS_SUSPEND_RESUME = 0x0800;
         internal const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        internal const uint SYNCHRONIZE = 0x00100000;
+        internal const uint WAIT_OBJECT_0 = 0x00000000;
+        internal const uint STILL_ACTIVE = 259;
 
         internal const uint SHGFI_ICON = 0x000000100;
         internal const uint SHGFI_LARGEICON = 0x000000000;
@@ -126,6 +152,34 @@ namespace WindowsHider.Native
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+
+        [DllImport("user32.dll")]
+        internal static extern int GetDlgCtrlID(IntPtr hwndCtl);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr SetWinEventHook(
+            uint eventMin,
+            uint eventMax,
+            IntPtr hmodWinEventProc,
+            WinEventDelegate lpfnWinEventProc,
+            uint idProcess,
+            uint idThread,
+            uint dwFlags);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -269,6 +323,128 @@ namespace WindowsHider.Native
         [DllImport("kernel32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern uint WaitForSingleObject(IntPtr hHandle, uint dwMilliseconds);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
+        [DllImport("ntdll.dll")]
+        internal static extern int NtSuspendProcess(IntPtr processHandle);
+
+        internal static bool IsProcessAlive(uint pid)
+        {
+            if (pid == 0)
+            {
+                return false;
+            }
+
+            IntPtr hProc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (hProc == IntPtr.Zero)
+            {
+                int err = Marshal.GetLastWin32Error();
+                if (err == 5)
+                {
+                    return true;
+                }
+
+                hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero)
+                {
+                    return Marshal.GetLastWin32Error() == 5;
+                }
+            }
+
+            try
+            {
+                uint wait = WaitForSingleObject(hProc, 0);
+                if (wait == WAIT_OBJECT_0)
+                {
+                    return false;
+                }
+                uint exitCode;
+                if (GetExitCodeProcess(hProc, out exitCode))
+                {
+                    return exitCode == STILL_ACTIVE;
+                }
+                return true;
+            }
+            finally
+            {
+                CloseHandle(hProc);
+            }
+        }
+
+        internal static IntPtr TrySuspendProcessForTermination(uint pid)
+        {
+            if (pid == 0)
+            {
+                return IntPtr.Zero;
+            }
+
+            IntPtr hProc = OpenProcess(PROCESS_SUSPEND_RESUME | PROCESS_TERMINATE | SYNCHRONIZE, false, pid);
+            if (hProc != IntPtr.Zero)
+            {
+                try
+                {
+                    NtSuspendProcess(hProc);
+                }
+                catch
+                {
+                }
+                return hProc;
+            }
+
+            return OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, false, pid);
+        }
+
+        internal static void TerminateAndCloseSuspendedHandle(IntPtr hProc)
+        {
+            if (hProc == IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                TerminateProcess(hProc, 1);
+                WaitForSingleObject(hProc, 300);
+            }
+            finally
+            {
+                CloseHandle(hProc);
+            }
+        }
+
+        internal static void TryForceTerminateProcess(uint pid)
+        {
+            if (pid == 0)
+            {
+                return;
+            }
+
+            IntPtr hProc = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, false, pid);
+            if (hProc == IntPtr.Zero)
+            {
+                return;
+            }
+
+            try
+            {
+                TerminateProcess(hProc, 1);
+                WaitForSingleObject(hProc, 300);
+            }
+            finally
+            {
+                CloseHandle(hProc);
+            }
+        }
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         internal static extern IntPtr SHGetFileInfoW(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbSizeFileInfo, uint uFlags);

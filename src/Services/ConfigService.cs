@@ -162,11 +162,31 @@ namespace WindowsHider.Services
                 config.ShowHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x56);
             }
 
+            if (config.CloseHotkey == null || config.CloseHotkey.VirtualKey == 0 || config.CloseHotkey.Modifiers == 0)
+            {
+                config.CloseHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x58);
+            }
+
             if (config.HideHotkey.EqualsBinding(config.ShowHotkey))
             {
                 config.ShowHotkey = (config.HideHotkey.VirtualKey == 0x56)
                     ? new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x43)
                     : new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x56);
+            }
+
+            if (config.CloseHotkey.EqualsBinding(config.HideHotkey) || config.CloseHotkey.EqualsBinding(config.ShowHotkey))
+            {
+                uint[] fallbacks = new uint[] { 0x58, 0x5A, 0x43, 0x56 };
+                uint defaultMods = NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT;
+                for (int f = 0; f < fallbacks.Length; f++)
+                {
+                    HotkeyConfig candidate = new HotkeyConfig(defaultMods, fallbacks[f]);
+                    if (!candidate.EqualsBinding(config.HideHotkey) && !candidate.EqualsBinding(config.ShowHotkey))
+                    {
+                        config.CloseHotkey = candidate;
+                        break;
+                    }
+                }
             }
 
             if (config.MarkedPrograms == null)

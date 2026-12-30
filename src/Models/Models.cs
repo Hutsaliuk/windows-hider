@@ -188,7 +188,13 @@ namespace WindowsHider.Models
         public HotkeyConfig ShowHotkey { get; set; }
 
         [DataMember]
+        public HotkeyConfig CloseHotkey { get; set; }
+
+        [DataMember]
         public bool HideSelfWindow { get; set; }
+
+        [DataMember]
+        public bool CloseSelfWindow { get; set; }
 
         [DataMember]
         public bool MuteHiddenApps { get; set; }
@@ -201,11 +207,24 @@ namespace WindowsHider.Models
 
         public AppConfig()
         {
+            ApplyDefaults();
+        }
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            ApplyDefaults();
+        }
+
+        private void ApplyDefaults()
+        {
             Language = "en";
             Theme = "system";
             HideHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x43); // Shift + Alt + C
             ShowHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x56); // Shift + Alt + V
+            CloseHotkey = new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x58); // Shift + Alt + X
             HideSelfWindow = true;
+            CloseSelfWindow = true;
             MuteHiddenApps = true;
             RunAsAdmin = false;
             MarkedPrograms = new List<SavedProgramEntry>();

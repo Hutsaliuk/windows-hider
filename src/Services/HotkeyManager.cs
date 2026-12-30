@@ -9,23 +9,33 @@ namespace WindowsHider.Services
     {
         public const int HotkeyIdHide = 9001;
         public const int HotkeyIdShow = 9002;
+        public const int HotkeyIdClose = 9003;
 
         private HwndSource _hwndSource;
         private IntPtr _hwnd;
         private HotkeyConfig _hideBinding;
         private HotkeyConfig _showBinding;
+        private HotkeyConfig _closeBinding;
         private bool _hookAttached;
         private bool _isHideRegistered;
         private bool _isShowRegistered;
+        private bool _isCloseRegistered;
         private bool _disposed;
 
         public event Action HideHotkeyPressed;
         public event Action ShowHotkeyPressed;
+        public event Action CloseHotkeyPressed;
 
         public bool IsHideRegistered { get { return _isHideRegistered; } }
         public bool IsShowRegistered { get { return _isShowRegistered; } }
+        public bool IsCloseRegistered { get { return _isCloseRegistered; } }
 
         public void Initialize(IntPtr windowHandle, HotkeyConfig hideBinding, HotkeyConfig showBinding)
+        {
+            Initialize(windowHandle, hideBinding, showBinding, null);
+        }
+
+        public void Initialize(IntPtr windowHandle, HotkeyConfig hideBinding, HotkeyConfig showBinding, HotkeyConfig closeBinding)
         {
             if (windowHandle == IntPtr.Zero)
             {
@@ -42,6 +52,7 @@ namespace WindowsHider.Services
 
             _hideBinding = hideBinding != null ? hideBinding.Clone() : new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x43);
             _showBinding = showBinding != null ? showBinding.Clone() : new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x56);
+            _closeBinding = closeBinding != null ? closeBinding.Clone() : new HotkeyConfig(NativeMethods.MOD_SHIFT | NativeMethods.MOD_ALT, 0x58);
 
             RegisterAll();
         }
@@ -66,7 +77,13 @@ namespace WindowsHider.Services
                 _showBinding.Modifiers | NativeMethods.MOD_NOREPEAT,
                 _showBinding.VirtualKey);
 
-            return _isHideRegistered && _isShowRegistered;
+            _isCloseRegistered = NativeMethods.RegisterHotKey(
+                _hwnd,
+                HotkeyIdClose,
+                _closeBinding.Modifiers | NativeMethods.MOD_NOREPEAT,
+                _closeBinding.VirtualKey);
+
+            return _isHideRegistered && _isShowRegistered && _isCloseRegistered;
         }
 
         public bool TryUpdateHideHotkey(HotkeyConfig newBinding)
@@ -134,6 +151,38 @@ namespace WindowsHider.Services
             return false;
         }
 
+        public bool TryUpdateCloseHotkey(HotkeyConfig newBinding)
+        {
+            if (newBinding == null || _hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (_isCloseRegistered)
+            {
+                NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdClose);
+                _isCloseRegistered = false;
+            }
+
+            if (NativeMethods.RegisterHotKey(
+                _hwnd,
+                HotkeyIdClose,
+                newBinding.Modifiers | NativeMethods.MOD_NOREPEAT,
+                newBinding.VirtualKey))
+            {
+                _closeBinding = newBinding.Clone();
+                _isCloseRegistered = true;
+                return true;
+            }
+
+            _isCloseRegistered = NativeMethods.RegisterHotKey(
+                _hwnd,
+                HotkeyIdClose,
+                _closeBinding.Modifiers | NativeMethods.MOD_NOREPEAT,
+                _closeBinding.VirtualKey);
+            return false;
+        }
+
         public void Suspend()
         {
             UnregisterAll();
@@ -158,6 +207,11 @@ namespace WindowsHider.Services
                     NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdShow);
                     _isShowRegistered = false;
                 }
+                if (_isCloseRegistered)
+                {
+                    NativeMethods.UnregisterHotKey(_hwnd, HotkeyIdClose);
+                    _isCloseRegistered = false;
+                }
             }
         }
 
@@ -179,6 +233,15 @@ namespace WindowsHider.Services
                 {
                     handled = true;
                     Action handler = ShowHotkeyPressed;
+                    if (handler != null)
+                    {
+                        handler();
+                    }
+                }
+                else if (id == HotkeyIdClose)
+                {
+                    handled = true;
+                    Action handler = CloseHotkeyPressed;
                     if (handler != null)
                     {
                         handler();

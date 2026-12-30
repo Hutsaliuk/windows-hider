@@ -11,6 +11,7 @@ namespace WindowsHider.Services
         private const int EDataFlowRender = 0;
         private const uint DeviceStateActive = 0x00000001;
         private const uint ClsCtxAll = 23;
+        private const int AudioSessionStateInactive = 0;
         private const int AudioSessionStateExpired = 2;
 
         private static readonly Guid ClsidMMDeviceEnumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
@@ -24,6 +25,8 @@ namespace WindowsHider.Services
             public string ExeNameKey { get; set; }
         }
 
+        private readonly object _syncLock = new object();
+
         private readonly Dictionary<string, MutedSessionEntry> _mutedByUs =
             new Dictionary<string, MutedSessionEntry>(StringComparer.OrdinalIgnoreCase);
 
@@ -32,33 +35,48 @@ namespace WindowsHider.Services
 
         public int MutedSessionCount
         {
-            get { return _mutedByUs.Count; }
+            get
+            {
+                lock (_syncLock)
+                {
+                    return _mutedByUs.Count;
+                }
+            }
         }
 
         public bool HasPendingUnmutes
         {
-            get { return _pendingUnmuteProgramKeys.Count > 0; }
+            get
+            {
+                lock (_syncLock)
+                {
+                    return _pendingUnmuteProgramKeys.Count > 0;
+                }
+            }
         }
 
         public HashSet<string> GetMutedProgramKeys()
         {
             HashSet<string> keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (MutedSessionEntry entry in _mutedByUs.Values)
+            lock (_syncLock)
             {
-                if (!string.IsNullOrEmpty(entry.ProgramKey))
+                foreach (MutedSessionEntry entry in _mutedByUs.Values)
                 {
-                    keys.Add(entry.ProgramKey);
+                    if (!string.IsNullOrEmpty(entry.ProgramKey))
+                    {
+                        keys.Add(entry.ProgramKey);
+                    }
+                    else if (!string.IsNullOrEmpty(entry.ExeNameKey))
+                    {
+                        keys.Add(entry.ExeNameKey);
+                    }
                 }
-                else if (!string.IsNullOrEmpty(entry.ExeNameKey))
+                foreach (string pendingKey in _pendingUnmuteProgramKeys)
                 {
-                    keys.Add(entry.ExeNameKey);
-                }
-            }
-            foreach (string pendingKey in _pendingUnmuteProgramKeys)
-            {
-                if (!string.IsNullOrEmpty(pendingKey))
-                {
-                    keys.Add(pendingKey);
+                    if (!string.IsNullOrEmpty(pendingKey))
+                    {
+                        keys.Add(pendingKey);
+                    }
                 }
             }
             return keys;
@@ -72,32 +90,35 @@ namespace WindowsHider.Services
             }
 
             List<string> toUnmuteNow = new List<string>();
-            foreach (string key in recoveredMutedKeys)
+            lock (_syncLock)
             {
-                if (string.IsNullOrEmpty(key))
+                foreach (string key in recoveredMutedKeys)
                 {
-                    continue;
-                }
-
-                _pendingUnmuteProgramKeys.Add(key);
-
-                bool stillHidden = stillHiddenProgramKeys != null && stillHiddenProgramKeys.Contains(key);
-                if (stillHidden)
-                {
-                    string markerId = "recovered:" + key;
-                    if (!_mutedByUs.ContainsKey(markerId))
+                    if (string.IsNullOrEmpty(key))
                     {
-                        MutedSessionEntry entry = new MutedSessionEntry();
-                        entry.SessionInstanceId = markerId;
-                        entry.ProcessId = 0;
-                        entry.ProgramKey = key;
-                        entry.ExeNameKey = ExtractFileNameSafe(key);
-                        _mutedByUs[markerId] = entry;
+                        continue;
                     }
-                }
-                else
-                {
-                    toUnmuteNow.Add(key);
+
+                    _pendingUnmuteProgramKeys.Add(key);
+
+                    bool stillHidden = stillHiddenProgramKeys != null && stillHiddenProgramKeys.Contains(key);
+                    if (stillHidden)
+                    {
+                        string markerId = "recovered:" + key;
+                        if (!_mutedByUs.ContainsKey(markerId))
+                        {
+                            MutedSessionEntry entry = new MutedSessionEntry();
+                            entry.SessionInstanceId = markerId;
+                            entry.ProcessId = 0;
+                            entry.ProgramKey = key;
+                            entry.ExeNameKey = ExtractFileNameSafe(key);
+                            _mutedByUs[markerId] = entry;
+                        }
+                    }
+                    else
+                    {
+                        toUnmuteNow.Add(key);
+                    }
                 }
             }
 
@@ -168,11 +189,13 @@ namespace WindowsHider.Services
                         entry.ProcessId = pid;
                         entry.ProgramKey = storedProgramKey;
                         entry.ExeNameKey = nameKey;
-                        _mutedByUs[instanceId] = entry;
-
-                        if (!string.IsNullOrEmpty(storedProgramKey))
+                        lock (_syncLock)
                         {
-                            _pendingUnmuteProgramKeys.Add(storedProgramKey);
+                            _mutedByUs[instanceId] = entry;
+                            if (!string.IsNullOrEmpty(storedProgramKey))
+                            {
+                                _pendingUnmuteProgramKeys.Add(storedProgramKey);
+                            }
                         }
                     }
                 });
@@ -184,10 +207,16 @@ namespace WindowsHider.Services
 
         public void UnmuteProgram(string normalizedProgramKey)
         {
-            if ((_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0) ||
-                string.IsNullOrEmpty(normalizedProgramKey))
+            if (string.IsNullOrEmpty(normalizedProgramKey))
             {
                 return;
+            }
+            lock (_syncLock)
+            {
+                if (_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0)
+                {
+                    return;
+                }
             }
 
             try
@@ -206,7 +235,11 @@ namespace WindowsHider.Services
                     int state;
                     bool resolved = TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state);
 
-                    MutedSessionEntry entry = FindMatchingEntry(instanceId, pid);
+                    MutedSessionEntry entry;
+                    lock (_syncLock)
+                    {
+                        entry = FindMatchingEntry(instanceId, pid);
+                    }
                     bool entryMatches = entry != null &&
                         (DoesKeyMatchSession(normalizedProgramKey, entry.ProgramKey, entry.ExeNameKey) ||
                          string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
@@ -229,36 +262,39 @@ namespace WindowsHider.Services
                     }
                 });
 
-                foreach (MutedSessionEntry entry in _mutedByUs.Values)
+                lock (_syncLock)
                 {
-                    if (DoesKeyMatchSession(normalizedProgramKey, entry.ProgramKey, entry.ExeNameKey) ||
-                        string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(entry.ExeNameKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase))
+                    foreach (MutedSessionEntry entry in _mutedByUs.Values)
                     {
-                        sessionIdsToRemove.Add(entry.SessionInstanceId);
-                    }
-                }
-
-                foreach (string key in sessionIdsToRemove)
-                {
-                    _mutedByUs.Remove(key);
-                }
-
-                if (foundLiveSession && _pendingUnmuteProgramKeys.Count > 0)
-                {
-                    string normalizedName = ExtractFileNameSafe(normalizedProgramKey);
-                    List<string> pendingToRemove = new List<string>();
-                    foreach (string pk in _pendingUnmuteProgramKeys)
-                    {
-                        if (string.Equals(pk, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
-                            DoesKeyMatchSession(pk, normalizedProgramKey, normalizedName))
+                        if (DoesKeyMatchSession(normalizedProgramKey, entry.ProgramKey, entry.ExeNameKey) ||
+                            string.Equals(entry.ProgramKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(entry.ExeNameKey, normalizedProgramKey, StringComparison.OrdinalIgnoreCase))
                         {
-                            pendingToRemove.Add(pk);
+                            sessionIdsToRemove.Add(entry.SessionInstanceId);
                         }
                     }
-                    for (int i = 0; i < pendingToRemove.Count; i++)
+
+                    foreach (string key in sessionIdsToRemove)
                     {
-                        _pendingUnmuteProgramKeys.Remove(pendingToRemove[i]);
+                        _mutedByUs.Remove(key);
+                    }
+
+                    if (foundLiveSession && _pendingUnmuteProgramKeys.Count > 0)
+                    {
+                        string normalizedName = ExtractFileNameSafe(normalizedProgramKey);
+                        List<string> pendingToRemove = new List<string>();
+                        foreach (string pk in _pendingUnmuteProgramKeys)
+                        {
+                            if (string.Equals(pk, normalizedProgramKey, StringComparison.OrdinalIgnoreCase) ||
+                                DoesKeyMatchSession(pk, normalizedProgramKey, normalizedName))
+                            {
+                                pendingToRemove.Add(pk);
+                            }
+                        }
+                        for (int i = 0; i < pendingToRemove.Count; i++)
+                        {
+                            _pendingUnmuteProgramKeys.Remove(pendingToRemove[i]);
+                        }
                     }
                 }
             }
@@ -269,9 +305,14 @@ namespace WindowsHider.Services
 
         public void UnmuteAll()
         {
-            if (_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0)
+            List<string> pendingSnapshot;
+            lock (_syncLock)
             {
-                return;
+                if (_mutedByUs.Count == 0 && _pendingUnmuteProgramKeys.Count == 0)
+                {
+                    return;
+                }
+                pendingSnapshot = new List<string>(_pendingUnmuteProgramKeys);
             }
 
             HashSet<string> resolvedPendingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -289,11 +330,16 @@ namespace WindowsHider.Services
                     int state;
                     bool resolved = TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state);
 
-                    MutedSessionEntry entry = FindMatchingEntry(instanceId, pid);
+                    MutedSessionEntry entry;
+                    lock (_syncLock)
+                    {
+                        entry = FindMatchingEntry(instanceId, pid);
+                    }
                     List<string> matchedPending = new List<string>();
 
-                    foreach (string pk in _pendingUnmuteProgramKeys)
+                    for (int p = 0; p < pendingSnapshot.Count; p++)
                     {
+                        string pk = pendingSnapshot[p];
                         bool match = (resolved && DoesKeyMatchSession(pk, fullKey, nameKey)) ||
                                      (entry != null &&
                                       (string.Equals(pk, entry.ProgramKey, StringComparison.OrdinalIgnoreCase) ||
@@ -328,19 +374,27 @@ namespace WindowsHider.Services
             }
             finally
             {
-                _mutedByUs.Clear();
-                foreach (string key in resolvedPendingKeys)
+                lock (_syncLock)
                 {
-                    _pendingUnmuteProgramKeys.Remove(key);
+                    _mutedByUs.Clear();
+                    foreach (string key in resolvedPendingKeys)
+                    {
+                        _pendingUnmuteProgramKeys.Remove(key);
+                    }
                 }
             }
         }
 
         public bool ProcessPendingUnmutes()
         {
-            if (_pendingUnmuteProgramKeys.Count == 0)
+            List<string> pendingSnapshot;
+            lock (_syncLock)
             {
-                return false;
+                if (_pendingUnmuteProgramKeys.Count == 0)
+                {
+                    return false;
+                }
+                pendingSnapshot = new List<string>(_pendingUnmuteProgramKeys);
             }
 
             HashSet<string> resolved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -359,8 +413,9 @@ namespace WindowsHider.Services
                     }
 
                     List<string> matchedPending = null;
-                    foreach (string pk in _pendingUnmuteProgramKeys)
+                    for (int p = 0; p < pendingSnapshot.Count; p++)
                     {
+                        string pk = pendingSnapshot[p];
                         if (DoesKeyMatchSession(pk, fullKey, nameKey))
                         {
                             if (matchedPending == null)
@@ -398,11 +453,18 @@ namespace WindowsHider.Services
 
             if (resolved.Count > 0)
             {
-                foreach (string key in resolved)
+                bool removedAny = false;
+                lock (_syncLock)
                 {
-                    _pendingUnmuteProgramKeys.Remove(key);
+                    foreach (string key in resolved)
+                    {
+                        if (_pendingUnmuteProgramKeys.Remove(key))
+                        {
+                            removedAny = true;
+                        }
+                    }
                 }
-                return true;
+                return removedAny;
             }
 
             return false;
@@ -452,22 +514,28 @@ namespace WindowsHider.Services
             {
             }
 
-            if (foundLiveSession && _pendingUnmuteProgramKeys.Count > 0)
+            if (foundLiveSession)
             {
-                List<string> pendingToRemove = new List<string>();
-                foreach (string pk in _pendingUnmuteProgramKeys)
+                lock (_syncLock)
                 {
-                    if ((!string.IsNullOrEmpty(programKey) && string.Equals(pk, programKey, StringComparison.OrdinalIgnoreCase)) ||
-                        DoesKeyMatchSession(pk, programKey, exeNameKey))
+                    if (_pendingUnmuteProgramKeys.Count > 0)
                     {
-                        pendingToRemove.Add(pk);
-                    }
-                }
-                for (int i = 0; i < pendingToRemove.Count; i++)
-                {
-                    if (_pendingUnmuteProgramKeys.Remove(pendingToRemove[i]))
-                    {
-                        pendingKeysChanged = true;
+                        List<string> pendingToRemove = new List<string>();
+                        foreach (string pk in _pendingUnmuteProgramKeys)
+                        {
+                            if ((!string.IsNullOrEmpty(programKey) && string.Equals(pk, programKey, StringComparison.OrdinalIgnoreCase)) ||
+                                DoesKeyMatchSession(pk, programKey, exeNameKey))
+                            {
+                                pendingToRemove.Add(pk);
+                            }
+                        }
+                        for (int i = 0; i < pendingToRemove.Count; i++)
+                        {
+                            if (_pendingUnmuteProgramKeys.Remove(pendingToRemove[i]))
+                            {
+                                pendingKeysChanged = true;
+                            }
+                        }
                     }
                 }
             }
@@ -633,6 +701,178 @@ namespace WindowsHider.Services
             {
                 if (devices != null) Marshal.ReleaseComObject(devices);
                 Marshal.ReleaseComObject(enumerator);
+            }
+        }
+
+        public void UnmuteInactiveSessionsBeforeClose(HashSet<uint> targetPids, HashSet<string> targetProgramKeys)
+        {
+            UnmuteMatchingLiveSessions(targetPids, targetProgramKeys, true);
+        }
+
+        public void UnmuteLiveSessionsForClosing(HashSet<uint> targetPids, HashSet<string> targetProgramKeys)
+        {
+            UnmuteMatchingLiveSessions(targetPids, targetProgramKeys, false);
+        }
+
+        public void CleanupClosedSessionsAfterExit(HashSet<string> closedProgramKeys)
+        {
+            if (closedProgramKeys == null || closedProgramKeys.Count == 0)
+            {
+                return;
+            }
+
+            lock (_syncLock)
+            {
+                List<string> sessionIdsToRemove = new List<string>();
+                foreach (MutedSessionEntry entry in _mutedByUs.Values)
+                {
+                    foreach (string ck in closedProgramKeys)
+                    {
+                        if (DoesKeyMatchSession(ck, entry.ProgramKey, entry.ExeNameKey) ||
+                            string.Equals(entry.ProgramKey, ck, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(entry.ExeNameKey, ck, StringComparison.OrdinalIgnoreCase))
+                        {
+                            sessionIdsToRemove.Add(entry.SessionInstanceId);
+                            break;
+                        }
+                    }
+                }
+                for (int i = 0; i < sessionIdsToRemove.Count; i++)
+                {
+                    _mutedByUs.Remove(sessionIdsToRemove[i]);
+                }
+            }
+        }
+
+        private void UnmuteMatchingLiveSessions(HashSet<uint> targetPids, HashSet<string> targetProgramKeys, bool inactiveOnly)
+        {
+            if ((targetPids == null || targetPids.Count == 0) &&
+                (targetProgramKeys == null || targetProgramKeys.Count == 0))
+            {
+                return;
+            }
+
+            HashSet<string> unmutedSessionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> unmutedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                EnumerateRenderSessions(delegate(IAudioSessionControl2 sessionCtrl2, ISimpleAudioVolume volume)
+                {
+                    uint pid;
+                    string fullKey;
+                    string nameKey;
+                    int state;
+                    if (!TryResolveSessionInfo(sessionCtrl2, out pid, out fullKey, out nameKey, out state))
+                    {
+                        return;
+                    }
+
+                    if (pid == 0 || state == AudioSessionStateExpired)
+                    {
+                        return;
+                    }
+
+                    if (inactiveOnly && state != AudioSessionStateInactive)
+                    {
+                        return;
+                    }
+
+                    bool matched = targetPids != null && targetPids.Contains(pid);
+                    if (!matched && targetProgramKeys != null)
+                    {
+                        foreach (string tk in targetProgramKeys)
+                        {
+                            if (DoesKeyMatchSession(tk, fullKey, nameKey))
+                            {
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!matched)
+                    {
+                        return;
+                    }
+
+                    Guid ctx = Guid.Empty;
+                    if (volume.SetMute(false, ref ctx) == 0)
+                    {
+                        string instanceId = null;
+                        sessionCtrl2.GetSessionInstanceIdentifier(out instanceId);
+                        if (!string.IsNullOrEmpty(instanceId))
+                        {
+                            unmutedSessionIds.Add(instanceId);
+                        }
+                        if (!string.IsNullOrEmpty(fullKey))
+                        {
+                            unmutedKeys.Add(fullKey);
+                        }
+                        if (!string.IsNullOrEmpty(nameKey))
+                        {
+                            unmutedKeys.Add(nameKey);
+                        }
+                    }
+                });
+            }
+            catch
+            {
+            }
+
+            if (unmutedSessionIds.Count > 0 || unmutedKeys.Count > 0)
+            {
+                lock (_syncLock)
+                {
+                    foreach (string id in unmutedSessionIds)
+                    {
+                        _mutedByUs.Remove(id);
+                    }
+
+                    if (unmutedKeys.Count > 0)
+                    {
+                        List<string> entryIdsToRemove = new List<string>();
+                        foreach (MutedSessionEntry entry in _mutedByUs.Values)
+                        {
+                            foreach (string uk in unmutedKeys)
+                            {
+                                if (DoesKeyMatchSession(uk, entry.ProgramKey, entry.ExeNameKey) ||
+                                    string.Equals(entry.ProgramKey, uk, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(entry.ExeNameKey, uk, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    entryIdsToRemove.Add(entry.SessionInstanceId);
+                                    break;
+                                }
+                            }
+                        }
+                        for (int i = 0; i < entryIdsToRemove.Count; i++)
+                        {
+                            _mutedByUs.Remove(entryIdsToRemove[i]);
+                        }
+
+                        if (_pendingUnmuteProgramKeys.Count > 0)
+                        {
+                            List<string> pendingToRemove = new List<string>();
+                            foreach (string pk in _pendingUnmuteProgramKeys)
+                            {
+                                foreach (string uk in unmutedKeys)
+                                {
+                                    if (string.Equals(pk, uk, StringComparison.OrdinalIgnoreCase) ||
+                                        DoesKeyMatchSession(pk, uk, ExtractFileNameSafe(uk)) ||
+                                        DoesKeyMatchSession(uk, pk, ExtractFileNameSafe(pk)))
+                                    {
+                                        pendingToRemove.Add(pk);
+                                        break;
+                                    }
+                                }
+                            }
+                            for (int i = 0; i < pendingToRemove.Count; i++)
+                            {
+                                _pendingUnmuteProgramKeys.Remove(pendingToRemove[i]);
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -1,8 +1,8 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="{Binding Loc[AppTitle]}"
-        Width="810"
-        Height="710"
+        Width="860"
+        Height="750"
         MinWidth="720"
         MinHeight="550"
         WindowStartupLocation="CenterScreen"
@@ -47,6 +47,9 @@
         <SolidColorBrush x:Key="KeycapShowBg" Color="#F3F4F6" />
         <SolidColorBrush x:Key="KeycapShowBorder" Color="#D1D5DB" />
         <SolidColorBrush x:Key="KeycapShowFg" Color="#111827" />
+        <SolidColorBrush x:Key="KeycapCloseBg" Color="#FEF2F2" />
+        <SolidColorBrush x:Key="KeycapCloseBorder" Color="#FECACA" />
+        <SolidColorBrush x:Key="KeycapCloseFg" Color="#991B1B" />
 
         <SolidColorBrush x:Key="ToggleTrackOff" Color="#D1D5DB" />
         <SolidColorBrush x:Key="BadgeBg" Color="#DBEAFE" />
@@ -62,6 +65,140 @@
         <SolidColorBrush x:Key="ErrorBannerBg" Color="#FEF2F2" />
         <SolidColorBrush x:Key="ErrorBannerBorder" Color="#FECACA" />
         <SolidColorBrush x:Key="ErrorBannerFg" Color="#991B1B" />
+
+        <SolidColorBrush x:Key="ScrollThumbBg" Color="#5F6B7280" />
+        <SolidColorBrush x:Key="ScrollThumbHoverBg" Color="#9B4B5563" />
+        <SolidColorBrush x:Key="ScrollThumbDragBg" Color="#D2374151" />
+
+        <Style x:Key="ScrollBarPageButtonStyle" TargetType="RepeatButton">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ScrollBarThumbStyle" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent" Padding="3,0,3,0">
+                            <Border x:Name="ThumbPill"
+                                    Width="6"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource ScrollThumbBg}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource ScrollThumbHoverBg}" />
+                                <Setter TargetName="ThumbPill" Property="Width" Value="7" />
+                                <Setter TargetName="ThumbPill" Property="CornerRadius" Value="3.5" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource ScrollThumbDragBg}" />
+                                <Setter TargetName="ThumbPill" Property="Width" Value="7" />
+                                <Setter TargetName="ThumbPill" Property="CornerRadius" Value="3.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="HorizontalScrollBarThumbStyle" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent" Padding="0,3,0,3">
+                            <Border x:Name="ThumbPill"
+                                    Height="6"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource ScrollThumbBg}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource ScrollThumbHoverBg}" />
+                                <Setter TargetName="ThumbPill" Property="Height" Value="7" />
+                                <Setter TargetName="ThumbPill" Property="CornerRadius" Value="3.5" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbPill" Property="Background" Value="{DynamicResource ScrollThumbDragBg}" />
+                                <Setter TargetName="ThumbPill" Property="Height" Value="7" />
+                                <Setter TargetName="ThumbPill" Property="CornerRadius" Value="3.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Width" Value="12" />
+            <Setter Property="MinWidth" Value="12" />
+            <Setter Property="Margin" Value="0,4,2,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource ScrollBarPageButtonStyle}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ScrollBarThumbStyle}" MinHeight="28" />
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource ScrollBarPageButtonStyle}" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Height" Value="12" />
+                    <Setter Property="MinHeight" Value="12" />
+                    <Setter Property="Margin" Value="4,0,4,2" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="Transparent">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource ScrollBarPageButtonStyle}" />
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb Style="{StaticResource HorizontalScrollBarThumbStyle}" MinWidth="28" />
+                                        </Track.Thumb>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource ScrollBarPageButtonStyle}" />
+                                        </Track.IncreaseRepeatButton>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
 
         <Style x:Key="CardBorderStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource CardBg}" />
@@ -103,6 +240,11 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.48" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
@@ -194,6 +336,11 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.48" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="FluentComboBoxStyle" TargetType="ComboBox">
@@ -294,7 +441,11 @@
         </Style>
     </Window.Resources>
 
-    <Grid Margin="18">
+    <ScrollViewer x:Name="RootScrollViewer"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled"
+                  PanningMode="VerticalOnly">
+        <Grid x:Name="RootContentGrid" Margin="18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -435,7 +586,12 @@
         </Border>
 
         <!-- Hotkey Cards -->
-        <Grid Grid.Row="3" Margin="0,0,0,12">
+        <Grid x:Name="HotkeyCardsGrid" Grid.Row="3" Margin="0,0,0,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="10" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="12" />
@@ -443,7 +599,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Hide Hotkey Card -->
-            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}">
+            <Border x:Name="HideCardBorder" Grid.Row="0" Grid.Column="0" Style="{StaticResource CardBorderStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -454,6 +610,7 @@
                                Text="{Binding Loc[HideCardTitle]}"
                                FontSize="14.5"
                                FontWeight="SemiBold"
+                               TextWrapping="Wrap"
                                Foreground="{DynamicResource TextPrimary}" />
                     <TextBlock Grid.Row="1"
                                Text="{Binding Loc[HideCardDescription]}"
@@ -474,19 +631,23 @@
                                 CornerRadius="6"
                                 Padding="10,6"
                                 Margin="0,0,8,0">
-                            <TextBlock Text="{Binding HideHotkeyText}"
+                            <TextBlock x:Name="HideKeycapText"
+                                       Text="{Binding HideHotkeyText}"
                                        FontSize="13.5"
                                        FontWeight="Bold"
+                                       TextWrapping="NoWrap"
                                        Foreground="{DynamicResource KeycapHideFg}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                         </Border>
-                        <Button Grid.Column="1"
+                        <Button x:Name="HideChangeBtn"
+                                Grid.Column="1"
                                 Content="{Binding Loc[ChangeBtn]}"
                                 Command="{Binding ChangeHideHotkeyCommand}"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Margin="0,0,6,0" />
-                        <Button Grid.Column="2"
+                        <Button x:Name="HideActionBtn"
+                                Grid.Column="2"
                                 Content="{Binding Loc[HideNowBtn]}"
                                 Command="{Binding HideNowCommand}"
                                 Style="{StaticResource PrimaryButtonStyle}" />
@@ -495,7 +656,7 @@
             </Border>
 
             <!-- Show Hotkey Card -->
-            <Border Grid.Column="2" Style="{StaticResource CardBorderStyle}">
+            <Border x:Name="ShowCardBorder" Grid.Row="0" Grid.Column="2" Style="{StaticResource CardBorderStyle}">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -506,6 +667,7 @@
                                Text="{Binding Loc[ShowCardTitle]}"
                                FontSize="14.5"
                                FontWeight="SemiBold"
+                               TextWrapping="Wrap"
                                Foreground="{DynamicResource TextPrimary}" />
                     <TextBlock Grid.Row="1"
                                Text="{Binding Loc[ShowCardDescription]}"
@@ -526,21 +688,83 @@
                                 CornerRadius="6"
                                 Padding="10,6"
                                 Margin="0,0,8,0">
-                            <TextBlock Text="{Binding ShowHotkeyText}"
+                            <TextBlock x:Name="ShowKeycapText"
+                                       Text="{Binding ShowHotkeyText}"
                                        FontSize="13.5"
                                        FontWeight="Bold"
+                                       TextWrapping="NoWrap"
                                        Foreground="{DynamicResource KeycapShowFg}"
                                        HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
                         </Border>
-                        <Button Grid.Column="1"
+                        <Button x:Name="ShowChangeBtn"
+                                Grid.Column="1"
                                 Content="{Binding Loc[ChangeBtn]}"
                                 Command="{Binding ChangeShowHotkeyCommand}"
                                 Style="{StaticResource SecondaryButtonStyle}"
                                 Margin="0,0,6,0" />
-                        <Button Grid.Column="2"
+                        <Button x:Name="ShowActionBtn"
+                                Grid.Column="2"
                                 Content="{Binding Loc[ShowAllNowBtn]}"
                                 Command="{Binding ShowAllNowCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- Close Hidden Hotkey Card -->
+            <Border x:Name="CloseCardBorder" Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Style="{StaticResource CardBorderStyle}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0"
+                               Text="{Binding Loc[CloseCardTitle]}"
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextPrimary}" />
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding Loc[CloseCardDescription]}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondary}"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,12" />
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource KeycapCloseBg}"
+                                BorderBrush="{DynamicResource KeycapCloseBorder}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,6"
+                                Margin="0,0,8,0">
+                            <TextBlock x:Name="CloseKeycapText"
+                                       Text="{Binding CloseHotkeyText}"
+                                       FontSize="13.5"
+                                       FontWeight="Bold"
+                                       TextWrapping="NoWrap"
+                                       Foreground="{DynamicResource KeycapCloseFg}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                        <Button x:Name="CloseChangeBtn"
+                                Grid.Column="1"
+                                Content="{Binding Loc[ChangeBtn]}"
+                                Command="{Binding ChangeCloseHotkeyCommand}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Margin="0,0,6,0" />
+                        <Button x:Name="CloseActionBtn"
+                                Grid.Column="2"
+                                Content="{Binding Loc[CloseHiddenNowBtn]}"
+                                Command="{Binding CloseHiddenNowCommand}"
+                                IsEnabled="{Binding CanCloseHiddenNow}"
                                 Style="{StaticResource SecondaryButtonStyle}" />
                     </Grid>
                 </Grid>
@@ -553,24 +777,32 @@
                 <Grid Margin="0,0,0,8">
                     <CheckBox IsChecked="{Binding HideSelfWindow, Mode=TwoWay}" Style="{StaticResource ToggleSwitchStyle}">
                         <StackPanel>
-                            <TextBlock Text="{Binding Loc[HideSelfToggle]}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock Text="{Binding Loc[HideSelfHint]}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock Text="{Binding Loc[HideSelfToggle]}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Text="{Binding Loc[HideSelfHint]}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                    </CheckBox>
+                </Grid>
+                <Grid Margin="0,0,0,8">
+                    <CheckBox IsChecked="{Binding CloseSelfWindow, Mode=TwoWay}" Style="{StaticResource ToggleSwitchStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Loc[CloseSelfToggle]}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Text="{Binding Loc[CloseSelfHint]}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
                     </CheckBox>
                 </Grid>
                 <Grid Margin="0,0,0,8">
                     <CheckBox IsChecked="{Binding MuteHiddenApps, Mode=TwoWay}" Style="{StaticResource ToggleSwitchStyle}">
                         <StackPanel>
-                            <TextBlock Text="{Binding Loc[MuteAudioToggle]}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock Text="{Binding Loc[MuteAudioHint]}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock Text="{Binding Loc[MuteAudioToggle]}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Text="{Binding Loc[MuteAudioHint]}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
                     </CheckBox>
                 </Grid>
                 <Grid>
                     <CheckBox IsChecked="{Binding RunAsAdmin, Mode=TwoWay}" Style="{StaticResource ToggleSwitchStyle}">
                         <StackPanel>
-                            <TextBlock Text="{Binding Loc[RunAsAdminToggle]}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock Text="{Binding Loc[RunAsAdminHint]}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock Text="{Binding Loc[RunAsAdminToggle]}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Text="{Binding Loc[RunAsAdminHint]}" FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" />
                         </StackPanel>
                     </CheckBox>
                 </Grid>
@@ -608,31 +840,11 @@
                             VerticalAlignment="Center" />
                 </Grid>
 
-                <Grid Grid.Row="1">
-                    <ListBox ItemsSource="{Binding Programs}"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingStackPanel.IsVirtualizing="True"
-                             VirtualizingStackPanel.VirtualizationMode="Standard">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,0,6" />
-                                <Setter Property="Focusable" Value="False" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <ContentPresenter />
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                        <ListBox.ItemTemplate>
+                <Grid Grid.Row="1" MinHeight="90">
+                    <ItemsControl ItemsSource="{Binding Programs}">
+                        <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border CornerRadius="8" Padding="12,9" BorderThickness="1">
+                                <Border CornerRadius="8" Padding="12,9" BorderThickness="1" Margin="0,0,0,6">
                                     <Border.Style>
                                         <Style TargetType="Border">
                                             <Setter Property="Background" Value="{DynamicResource RowBg}" />
@@ -707,8 +919,8 @@
                                     </Grid>
                                 </Border>
                             </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
                     <TextBlock Text="{Binding Loc[EmptyProgramsText]}"
                                HorizontalAlignment="Center"
@@ -719,5 +931,6 @@
                 </Grid>
             </Grid>
         </Border>
-    </Grid>
+        </Grid>
+    </ScrollViewer>
 </Window>

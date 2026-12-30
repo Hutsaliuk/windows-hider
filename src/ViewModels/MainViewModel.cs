@@ -43,13 +43,16 @@ namespace WindowsHider.ViewModels
 
         private bool _isLoading;
         private bool _isSelfHidden;
+        private bool _isClosingHidden;
         private bool _isRefreshPaused;
         private string _hotkeyWarningKeys;
 
         public event Action RequestChangeHideHotkey;
         public event Action RequestChangeShowHotkey;
+        public event Action RequestChangeCloseHotkey;
         public event Action RequestHideNow;
         public event Action RequestShowAllNow;
+        public event Action RequestCloseHiddenNow;
         public event Action RequestThemeUpdate;
         public event Action<string> RequestElevationFailed;
 
@@ -97,6 +100,11 @@ namespace WindowsHider.ViewModels
                 Action handler = RequestShowAllNow;
                 if (handler != null) handler();
             });
+            CloseHiddenNowCommand = new RelayCommand(delegate(object p)
+            {
+                Action handler = RequestCloseHiddenNow;
+                if (handler != null) handler();
+            });
             ChangeHideHotkeyCommand = new RelayCommand(delegate(object p)
             {
                 Action handler = RequestChangeHideHotkey;
@@ -105,6 +113,11 @@ namespace WindowsHider.ViewModels
             ChangeShowHotkeyCommand = new RelayCommand(delegate(object p)
             {
                 Action handler = RequestChangeShowHotkey;
+                if (handler != null) handler();
+            });
+            ChangeCloseHotkeyCommand = new RelayCommand(delegate(object p)
+            {
+                Action handler = RequestChangeCloseHotkey;
                 if (handler != null) handler();
             });
             RestartAsAdminCommand = new RelayCommand(delegate(object p) { RestartAsAdministrator(); });
@@ -122,8 +135,10 @@ namespace WindowsHider.ViewModels
         public RelayCommand RefreshCommand { get; private set; }
         public RelayCommand HideNowCommand { get; private set; }
         public RelayCommand ShowAllNowCommand { get; private set; }
+        public RelayCommand CloseHiddenNowCommand { get; private set; }
         public RelayCommand ChangeHideHotkeyCommand { get; private set; }
         public RelayCommand ChangeShowHotkeyCommand { get; private set; }
+        public RelayCommand ChangeCloseHotkeyCommand { get; private set; }
         public RelayCommand RestartAsAdminCommand { get; private set; }
 
         public bool IsElevated { get; private set; }
@@ -224,6 +239,11 @@ namespace WindowsHider.ViewModels
             get { return _config.ShowHotkey.FormatDisplayString(); }
         }
 
+        public string CloseHotkeyText
+        {
+            get { return _config.CloseHotkey.FormatDisplayString(); }
+        }
+
         public bool HideSelfWindow
         {
             get { return _config.HideSelfWindow; }
@@ -234,6 +254,20 @@ namespace WindowsHider.ViewModels
                     _config.HideSelfWindow = value;
                     _configService.Save(_config);
                     OnPropertyChanged("HideSelfWindow");
+                }
+            }
+        }
+
+        public bool CloseSelfWindow
+        {
+            get { return _config.CloseSelfWindow; }
+            set
+            {
+                if (_config.CloseSelfWindow != value)
+                {
+                    _config.CloseSelfWindow = value;
+                    _configService.Save(_config);
+                    OnPropertyChanged("CloseSelfWindow");
                 }
             }
         }
@@ -284,6 +318,25 @@ namespace WindowsHider.ViewModels
         public bool HasHiddenWindows
         {
             get { return _hideService.HiddenWindowCount > 0; }
+        }
+
+        public bool IsClosingHidden
+        {
+            get { return _isClosingHidden; }
+            set
+            {
+                if (_isClosingHidden != value)
+                {
+                    _isClosingHidden = value;
+                    OnPropertyChanged("IsClosingHidden");
+                    OnPropertyChanged("CanCloseHiddenNow");
+                }
+            }
+        }
+
+        public bool CanCloseHiddenNow
+        {
+            get { return !_isClosingHidden && _hideService.HiddenWindowCount > 0; }
         }
 
         public string HiddenCountText
@@ -337,6 +390,7 @@ namespace WindowsHider.ViewModels
         {
             OnPropertyChanged("HideHotkeyText");
             OnPropertyChanged("ShowHotkeyText");
+            OnPropertyChanged("CloseHotkeyText");
             OnPropertyChanged("HotkeyWarningText");
         }
 
@@ -353,6 +407,7 @@ namespace WindowsHider.ViewModels
 
             OnPropertyChanged("HiddenCount");
             OnPropertyChanged("HasHiddenWindows");
+            OnPropertyChanged("CanCloseHiddenNow");
             OnPropertyChanged("HiddenCountText");
         }
 
@@ -473,6 +528,7 @@ namespace WindowsHider.ViewModels
             OnPropertyChanged("HasNoPrograms");
             OnPropertyChanged("HiddenCount");
             OnPropertyChanged("HasHiddenWindows");
+            OnPropertyChanged("CanCloseHiddenNow");
             OnPropertyChanged("HiddenCountText");
 
             ProcessAudioHealing();
